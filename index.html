@@ -57,7 +57,9 @@
   .frow .ic { width:20px; text-align:center; }
   .frow .nm { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
   .frow .sz { color:var(--dim); font-size:11px; }
-  .frow .act { color:var(--accent); font-size:14px; padding:0 4px; }
+  .frow .act { background:var(--accent); color:#fff; border:none; border-radius:6px;
+    font-size:12px; font-weight:600; padding:6px 12px; cursor:pointer; white-space:nowrap; }
+  .frow .act:hover { filter:brightness(1.1); }
   .paneTitle { font-size:12px; font-weight:600; padding:6px 12px; color:var(--dim); background:#11151c; }
   #fmStatus { padding:6px 12px; font-size:12px; color:var(--dim); border-top:1px solid var(--line); }
   @media (max-width:640px){ #panes { flex-direction:column; } .pane + .pane { border-left:0; border-top:1px solid var(--line); } }
@@ -310,7 +312,7 @@ function renderDev(m){
     row.innerHTML = `<span class="ic">${en.d?'📁':'📄'}</span>
       <span class="nm">${en.n}</span>
       <span class="sz">${en.d?'':human(en.s)}</span>
-      ${en.d?'':'<span class="act" title="Copia sul PC">⬅</span>'}`;
+      ${en.d?'':'<button class="act" title="Copia sul PC">Scarica ◀</button>'}`;
     row.querySelector('.nm').onclick = ()=>{ if(en.d) fpSend({op:'ls',path:full}); };
     row.querySelector('.ic').onclick = ()=>{ if(en.d) fpSend({op:'ls',path:full}); };
     const act=row.querySelector('.act'); if(act) act.onclick=()=>devToPc(full, en.n);
@@ -351,7 +353,7 @@ async function renderPc(){
     const row=document.createElement('div'); row.className='frow';
     row.innerHTML = `<span class="ic">${dir?'📁':'📄'}</span>
       <span class="nm">${name}</span>
-      ${dir?'':'<span class="act" title="Invia al dispositivo">➡</span>'}`;
+      ${dir?'':'<button class="act" title="Invia al dispositivo">▶ Invia</button>'}`;
     row.querySelector('.nm').onclick=()=>{ if(dir){ pcStack.push(handle); renderPc(); } };
     row.querySelector('.ic').onclick=()=>{ if(dir){ pcStack.push(handle); renderPc(); } };
     const act=row.querySelector('.act'); if(act) act.onclick=()=>pcToDev(handle,name);
