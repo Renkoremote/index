@@ -60,6 +60,8 @@
   .frow .act { background:var(--accent); color:#fff; border:none; border-radius:6px;
     font-size:12px; font-weight:600; padding:6px 12px; cursor:pointer; white-space:nowrap; }
   .frow .act:hover { filter:brightness(1.1); }
+  .frow.sel { background:rgba(37,99,235,.18); outline:1px solid var(--accent); }
+  .frow .nm { cursor:pointer; }
   .paneTitle { font-size:12px; font-weight:600; padding:6px 12px; color:var(--dim); background:#11151c; }
   #fmStatus { padding:6px 12px; font-size:12px; color:var(--dim); border-top:1px solid var(--line); }
   @media (max-width:640px){ #panes { flex-direction:column; } .pane + .pane { border-left:0; border-top:1px solid var(--line); } }
@@ -113,6 +115,7 @@
         <div class="paneTitle">💻 Il tuo PC</div>
         <div class="paneBar">
           <button id="pcPick" class="ghost">Scegli cartella</button>
+          <button id="pcSendSel" class="ghost" style="display:none"></button>
           <span id="pcPath" class="p">nessuna cartella aperta</span>
         </div>
         <div id="pcList" class="list"></div>
@@ -122,6 +125,7 @@
         <div class="paneTitle">📱 Dispositivo</div>
         <div class="paneBar">
           <button id="devUp" class="ghost">⬆︎ Su</button>
+          <button id="devGetSel" class="ghost" style="display:none"></button>
           <span id="devPath" class="p"></span>
         </div>
         <div id="devList" class="list"></div>
@@ -260,17 +264,46 @@ touch.addEventListener('pointerdown', e=>{ down={p:norm(e),t:Date.now()}; });
 touch.addEventListener('pointerup', e=>{
   if(!down) return; const p=norm(e); const dt=Date.now()-down.t;
   const moved=Math.hypot(p.x-down.p.x, p.y-down.p.y);
-  if(moved>0.03) sendCmd({ t:'swipe', x1:down.p.x, y1:down.p.y, x2:p.x, y2:p.y, ms:Math.min(dt,800) });
-  else sendCmd({ t:'tap', x:p.x, y:p.y });
+  const HOLD=500;                        // soglia tieni-premuto (ms)
+  if(moved>0.03){
+    // movimento: se è stato lento (premuto a lungo) è un trascinamento con presa
+    // (sposta icone / drag&drop); se è stato rapido è uno swipe (scroll / cambio pagina).
+    if(dt>=HOLD) sendCmd({ t:'draghold', x1:down.p.x, y1:down.p.y, x2:p.x, y2:p.y, hold:450, move:Math.min(dt,1500) });
+    else         sendCmd({ t:'swipe',    x1:down.p.x, y1:down.p.y, x2:p.x, y2:p.y, ms:Math.min(dt,800) });
+  } else {
+    // fermo: premuto a lungo = long press (info/menu/seleziona), altrimenti tap
+    if(dt>=HOLD) sendCmd({ t:'longpress', x:p.x, y:p.y, ms:Math.min(dt,1500) });
+    else         sendCmd({ t:'tap', x:p.x, y:p.y });
+  }
   down=null;
 });
+// tasto destro del mouse = long press (comodo da PC)
+touch.addEventListener('contextmenu', e=>{ e.preventDefault(); const p=norm(e); sendCmd({ t:'longpress', x:p.x, y:p.y, ms:700 }); });
 
 // ───────────────────────────── FILE MANAGER (2 pannelli) ─────────────────────────────
 let devPath='', devUpPath='', incoming=null, incomingResolve=null;
 let pcDirHandle=null, pcStack=[];   // File System Access API
+let devSel=new Set();               // percorsi file device selezionati
+let pcSel=new Map();                // nome -> handle file PC selezionati
+let dlLabel='';                     // etichetta del download in corso (per la %)
 
 function fmStatus(s){ $('#fmStatus').textContent = s || ''; }
 function fpSend(o){ if(dcFiles && dcFiles.readyState==='open') dcFiles.send(JSON.stringify(o)); }
+
+function toggleSelDev(full, row){
+  if(devSel.has(full)){ devSel.delete(full); row.classList.remove('sel'); }
+  else { devSel.add(full); row.classList.add('sel'); }
+  updateSelBars();
+}
+function toggleSelPc(name, handle, row){
+  if(pcSel.has(name)){ pcSel.delete(name); row.classList.remove('sel'); }
+  else { pcSel.set(name, handle); row.classList.add('sel'); }
+  updateSelBars();
+}
+function updateSelBars(){
+  const d=$('#devGetSel'); d.style.display = devSel.size? '' : 'none'; d.textContent = `◀ Scarica ${devSel.size} selez.`;
+  const p=$('#pcSendSel'); p.style.display = pcSel.size? '' : 'none'; p.textContent = `▶ Invia ${pcSel.size} selez.`;
+}
 
 $('#btnFiles').onclick = () => {
   if(!dcFiles || dcFiles.readyState!=='open'){ fmStatus('canale file non pronto, attendi la connessione'); }
@@ -281,20 +314,38 @@ $('#btnFiles').onclick = () => {
 $('#fmClose').onclick = () => $('#filePanel').classList.remove('on');
 $('#devUp').onclick = () => fpSend({ op:'ls', path:devUpPath });
 
+// scarica tutti i file selezionati sul device (uno dopo l'altro, con %)
+$('#devGetSel').onclick = async ()=>{
+  const list=[...devSel]; let i=0;
+  for(const full of list){ i++; await devToPc(full, full.split('/').pop(), i, list.length); }
+  fmStatus(`scaricati ${list.length} file ✓`);
+};
+// invia tutti i file selezionati sul PC (uno dopo l'altro, con %)
+$('#pcSendSel').onclick = async ()=>{
+  const list=[...pcSel.entries()]; let i=0;
+  for(const [name,handle] of list){ i++; await pcToDev(handle, name, i, list.length); }
+  fpSend({ op:'ls', path:devPath });
+  fmStatus(`inviati ${list.length} file ✓`);
+};
+
 function human(n){ if(n<1024) return n+' B'; if(n<1048576) return (n/1024).toFixed(0)+' KB'; return (n/1048576).toFixed(1)+' MB'; }
 
 // ---- lato DISPOSITIVO ----
 function onFilesMessage(e){
   if(typeof e.data !== 'string'){
-    if(incoming){ incoming.chunks.push(e.data); }
+    if(incoming){
+      incoming.chunks.push(e.data);
+      incoming.recv += (e.data.byteLength || e.data.size || 0);
+      if(incoming.size) fmStatus(`${incoming.label} — ${Math.floor(incoming.recv/incoming.size*100)}%`);
+    }
     return;
   }
   const m = JSON.parse(e.data);
   if(m.op==='ls_res'){ devPath=m.path; devUpPath=m.up; renderDev(m); fmStatus(''); }
   else if(m.op==='err'){ fmStatus('⚠ '+m.msg); }
-  else if(m.op==='get_begin'){ incoming={ name:m.name, size:m.size, chunks:[] }; fmStatus('scarico '+m.name+'…'); }
+  else if(m.op==='get_begin'){ incoming={ name:m.name, size:m.size, chunks:[], recv:0, label: dlLabel||('scarico '+m.name) }; fmStatus(incoming.label+'…'); }
   else if(m.op==='get_end'){ finishIncoming(); }
-  else if(m.op==='put_ok'){ fmStatus('inviato ✓'); fpSend({ op:'ls', path:devPath }); }
+  else if(m.op==='put_ok'){ fpSend({ op:'ls', path:devPath }); }
 }
 async function finishIncoming(){
   const blob = new Blob(incoming.chunks); const name = incoming.name;
@@ -305,6 +356,7 @@ async function finishIncoming(){
 }
 function renderDev(m){
   $('#devPath').textContent = m.path;
+  devSel.clear();                       // nuova cartella → azzera selezione
   const box=$('#devList'); box.innerHTML='';
   (m.entries||[]).forEach(en=>{
     const full = m.path.replace(/\/$/,'') + '/' + en.n;
@@ -313,16 +365,19 @@ function renderDev(m){
       <span class="nm">${en.n}</span>
       <span class="sz">${en.d?'':human(en.s)}</span>
       ${en.d?'':'<button class="act" title="Copia sul PC">Scarica ◀</button>'}`;
-    row.querySelector('.nm').onclick = ()=>{ if(en.d) fpSend({op:'ls',path:full}); };
-    row.querySelector('.ic').onclick = ()=>{ if(en.d) fpSend({op:'ls',path:full}); };
-    const act=row.querySelector('.act'); if(act) act.onclick=()=>devToPc(full, en.n);
+    // cartella → entra; file → clicca per selezionare (anche più d'uno), poi "Scarica selez."
+    const hit=()=>{ if(en.d) fpSend({op:'ls',path:full}); else toggleSelDev(full, row); };
+    row.querySelector('.nm').onclick = hit;
+    row.querySelector('.ic').onclick = hit;
+    const act=row.querySelector('.act'); if(act) act.onclick=(ev)=>{ ev.stopPropagation(); devToPc(full, en.n); };
     box.appendChild(row);
   });
+  updateSelBars();
 }
 
 // ---- lato PC (File System Access API) ----
 async function renderPc(){
-  const box=$('#pcList'); box.innerHTML='';
+  const box=$('#pcList'); box.innerHTML=''; pcSel.clear(); updateSelBars();
   if(!window.showDirectoryPicker){
     box.innerHTML = '<div class="status" style="padding:12px">Il browser non supporta la navigazione cartelle. '+
       'Usa Chrome/Edge su PC. In alternativa i download finiscono nella cartella Download.</div>';
@@ -354,9 +409,11 @@ async function renderPc(){
     row.innerHTML = `<span class="ic">${dir?'📁':'📄'}</span>
       <span class="nm">${name}</span>
       ${dir?'':'<button class="act" title="Invia al dispositivo">▶ Invia</button>'}`;
-    row.querySelector('.nm').onclick=()=>{ if(dir){ pcStack.push(handle); renderPc(); } };
-    row.querySelector('.ic').onclick=()=>{ if(dir){ pcStack.push(handle); renderPc(); } };
-    const act=row.querySelector('.act'); if(act) act.onclick=()=>pcToDev(handle,name);
+    // cartella → entra; file → clicca per selezionare (anche più d'uno), poi "Invia selez."
+    const hit=()=>{ if(dir){ pcStack.push(handle); renderPc(); } else { toggleSelPc(name, handle, row); } };
+    row.querySelector('.nm').onclick=hit;
+    row.querySelector('.ic').onclick=hit;
+    const act=row.querySelector('.act'); if(act) act.onclick=(ev)=>{ ev.stopPropagation(); pcToDev(handle,name); };
     box.appendChild(row);
   }
 }
@@ -367,23 +424,28 @@ $('#pcPick').onclick = async ()=>{
 };
 
 // ---- trasferimenti ----
-async function pcToDev(fileHandle, name){
-  fmStatus('invio '+name+' al dispositivo…');
+async function pcToDev(fileHandle, name, idx, total){
+  const pfx = total ? `(${idx}/${total}) ` : '';
   const file = await fileHandle.getFile();
   fpSend({ op:'put_begin', path:devPath, name });
-  const CHUNK=16*1024; const buf=await file.arrayBuffer();
+  const CHUNK=16*1024; const buf=await file.arrayBuffer(); const tot=buf.byteLength||1;
   for(let off=0; off<buf.byteLength; off+=CHUNK){
     while(dcFiles.bufferedAmount>1_000_000) await new Promise(r=>setTimeout(r,15));
     dcFiles.send(buf.slice(off, off+CHUNK));
+    fmStatus(`${pfx}invio ${name} — ${Math.floor(Math.min(off+CHUNK,buf.byteLength)/tot*100)}%`);
   }
   fpSend({ op:'put_end' });
+  while(dcFiles.bufferedAmount>0) await new Promise(r=>setTimeout(r,15));  // ordine garantito tra file
+  if(!total) fmStatus('inviato ✓');
 }
-async function devToPc(path, name){
+async function devToPc(path, name, idx, total){
+  const pfx = total ? `(${idx}/${total}) ` : '';
   if(!pcDirHandle){ fmStatus('scegli prima una cartella PC (o il file andrà nei Download)'); }
-  fmStatus('copio '+name+' sul PC…');
+  dlLabel = `${pfx}scarico ${name}`;
   const blobP = new Promise(res=> incomingResolve=res);
   fpSend({ op:'get', path });
   const blob = await blobP;
+  dlLabel='';
   try{
     if(pcDirHandle){
       const dest = pcStack.length ? pcStack[pcStack.length-1] : pcDirHandle;
