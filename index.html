@@ -36,6 +36,9 @@
   #sesBar { padding:10px 14px; background:var(--accent); display:flex; align-items:center; gap:10px; z-index:2; }
   #sesBar #sesStatus { color:#dbe7ff; }
   #sesName { flex:1; font-size:14px; }
+  #vmode { background:rgba(255,255,255,.15); color:#fff; border:1px solid rgba(255,255,255,.35);
+    border-radius:6px; font-size:12px; padding:5px 8px; cursor:pointer; }
+  #vmode option { color:#15202b; }
   #stage { flex:1; position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; }
   #remote { max-width:100%; max-height:100%; background:#000; }
   #touch { position:absolute; inset:0; touch-action:none; }
@@ -94,6 +97,11 @@
   <div id="sesBar">
     <span id="sesName"></span>
     <span id="sesStatus" class="status"></span>
+    <select id="vmode" class="ghost" title="Modalità video">
+      <option value="fast">⚡ Reattiva</option>
+      <option value="balanced" selected>⚖️ Equilibrata</option>
+      <option value="quality">🔍 Qualità</option>
+    </select>
     <button id="btnFiles" class="ghost">📁 File</button>
     <button id="btnDisconnect" class="danger">✕ Disconnetti</button>
   </div>
@@ -141,9 +149,26 @@
 const CFG = {
   SUPABASE_URL : "https://obifzajmyjkikdicexry.supabase.co",
   SUPABASE_KEY : "sb_publishable_2nTsqQPqA9S-w4bpbI8luw_dmqVh-pg",
-  ICE : [{ urls: "stun:stun.l.google.com:19302" }]
+  ICE : [{ urls: "stun:stun.l.google.com:19302" }],
+  TURN_URL : "https://renko-turn.tdssrlfrusa.workers.dev",
+  TURN_SECRET : "rnk-turn-7f3a9c2e51"
 };
 const sb = supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_KEY);
+
+// STUN + TURN (relay Cloudflare) per i NAT dei locali. Se il Worker non risponde
+// (o manca CORS) si resta su STUN, senza bloccare nulla.
+async function getIce(){
+  const list = CFG.ICE.slice();
+  try{
+    const r = await fetch(CFG.TURN_URL, { headers: { 'x-renko': CFG.TURN_SECRET } });
+    if(r.ok){
+      const j = await r.json();
+      let ice = j.iceServers;
+      if(ice){ if(!Array.isArray(ice)) ice=[ice]; list.push(...ice); }
+    }
+  }catch(e){ /* solo STUN */ }
+  return list;
+}
 const $ = s => document.querySelector(s);
 const show = id => document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id===id));
 let email = localStorage.getItem('rr_email') || '';
@@ -208,26 +233,45 @@ async function deleteDevice(d){
 
 // ───────────────────────────── SESSIONE WEBRTC ────────────────────
 let pc=null, dc=null, dcFiles=null, sig=null, sessionId=null, current=null;
+let connWatch=null, retryCount=0;
+function clearWatch(){ if(connWatch){ clearTimeout(connWatch); connWatch=null; } }
+// Se la connessione non si aggancia entro il tempo di guardia (o fallisce), ricrea la
+// sessione da zero (offerta e ICE freschi). Risolve il "resta in collegamento" dopo pausa.
+async function retrySession(){
+  clearWatch();
+  if(retryCount>=3){ $('#sesStatus').textContent='connessione non riuscita — riprova a mano'; return; }
+  retryCount++;
+  $('#sesStatus').textContent='riprovo ('+retryCount+'/3)…';
+  try{ if(sig) sb.removeChannel(sig); }catch(e){} sig=null;
+  try{ if(pc) pc.close(); }catch(e){} pc=null;
+  setTimeout(()=> startSession(current, true), 500);
+}
 
-async function startSession(d){
+async function startSession(d, isRetry){
+  if(!isRetry) retryCount=0;
   current = d; sessionId = crypto.randomUUID();
   $('#sesName').textContent = d.name || d.device_id;
-  $('#sesStatus').textContent = 'connessione…';
+  $('#sesStatus').textContent = isRetry ? ('riprovo ('+retryCount+'/3)…') : 'connessione…';
   $('#hint').style.display=''; $('#filePanel').classList.remove('on');
   $('#session').classList.add('on');
 
-  pc = new RTCPeerConnection({ iceServers: CFG.ICE });
+  pc = new RTCPeerConnection({ iceServers: await getIce() });
   pc.addTransceiver('video', { direction:'recvonly' });
   dc = pc.createDataChannel('control');
+  dc.onopen = () => sendVideoMode();         // comunica subito il profilo scelto
   dcFiles = pc.createDataChannel('files'); dcFiles.binaryType='arraybuffer'; dcFiles.onmessage = onFilesMessage;
 
-  pc.ontrack = (ev) => { $('#remote').srcObject = ev.streams[0]; $('#hint').style.display='none'; };
+  pc.ontrack = (ev) => { $('#remote').srcObject = ev.streams[0]; $('#hint').style.display='none'; applyLatencyHint(); };
   pc.onicecandidate = (ev) => { if(ev.candidate) sendSignal('ice', ev.candidate); };
   pc.onconnectionstatechange = () => {
     const st = pc.connectionState;
-    if(st==='connected') $('#sesStatus').textContent='🟢 Collegato con ' + (d.name || d.device_id);
-    if(st==='failed' || st==='disconnected') $('#sesStatus').textContent='connessione persa';
+    if(st==='connected'){ clearWatch(); retryCount=0; $('#sesStatus').textContent='🟢 Collegato con ' + (d.name || d.device_id); applyLatencyHint(); }
+    else if(st==='failed'){ $('#sesStatus').textContent='connessione persa'; retrySession(); }
+    else if(st==='disconnected'){ $('#sesStatus').textContent='connessione instabile…'; }
   };
+  // guardia: se entro 10s non è "connected", ricrea la sessione
+  clearWatch();
+  connWatch = setTimeout(()=>{ if(!pc || pc.connectionState!=='connected') retrySession(); }, 10000);
 
   sig = sb.channel('sig-'+sessionId)
     .on('postgres_changes', { event:'INSERT', schema:'public', table:'signals', filter:'session_id=eq.'+sessionId },
@@ -247,6 +291,7 @@ async function sendSignal(type, payload){
 }
 // notify=true → avvisa il client con un bye (disconnessione volontaria dal viewer)
 async function endSession(notify){
+  clearWatch(); retryCount=3;   // stop auto-retry su chiusura volontaria
   if(notify && dc){ try{ await sendSignal('bye', {}); }catch(e){} }
   if(sig) sb.removeChannel(sig); sig=null;
   if(pc) pc.close(); pc=null; dc=null; dcFiles=null;
@@ -260,6 +305,23 @@ $('#btnDisconnect').onclick = () => endSession(true);
 const touch = $('#touch'); let down=null;
 function norm(ev){ const v=$('#remote'), r=v.getBoundingClientRect(); return { x:(ev.clientX-r.left)/r.width, y:(ev.clientY-r.top)/r.height }; }
 function sendCmd(o){ if(dc&&dc.readyState==='open') dc.send(JSON.stringify(o)); }
+
+// ── Modalità video: regola buffer di riproduzione (latenza) lato viewer e chiede
+//    al client il profilo (risoluzione/fps/bitrate). "Reattiva" = minima latenza.
+function currentVMode(){ return localStorage.getItem('rr_vmode') || 'balanced'; }
+function applyLatencyHint(){
+  if(!pc) return;
+  const m=currentVMode();
+  const delay = m==='fast'?0 : m==='quality'?0.2 : 0.08;   // secondi
+  const jit   = m==='fast'?0 : m==='quality'?200 : 80;      // ms
+  pc.getReceivers().forEach(r=>{ if(r.track && r.track.kind==='video'){
+    try{ r.playoutDelayHint = delay; }catch(e){}
+    try{ r.jitterBufferTarget = jit; }catch(e){}
+  }});
+}
+function sendVideoMode(){ sendCmd({ t:'vmode', mode: currentVMode() }); }
+$('#vmode').value = currentVMode();
+$('#vmode').onchange = (e)=>{ localStorage.setItem('rr_vmode', e.target.value); applyLatencyHint(); sendVideoMode(); };
 touch.addEventListener('pointerdown', e=>{ down={p:norm(e),t:Date.now()}; });
 touch.addEventListener('pointerup', e=>{
   if(!down) return; const p=norm(e); const dt=Date.now()-down.t;
