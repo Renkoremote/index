@@ -160,13 +160,16 @@ const sb = supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_KEY);
 async function getIce(){
   const list = CFG.ICE.slice();
   try{
-    const r = await fetch(CFG.TURN_URL, { headers: { 'x-renko': CFG.TURN_SECRET } });
+    const ctl = new AbortController(); const to = setTimeout(()=>ctl.abort(), 2500);
+    const r = await fetch(CFG.TURN_URL, { headers: { 'x-renko': CFG.TURN_SECRET }, signal: ctl.signal });
+    clearTimeout(to);
     if(r.ok){
       const j = await r.json();
       let ice = j.iceServers;
-      if(ice){ if(!Array.isArray(ice)) ice=[ice]; list.push(...ice); }
+      if(ice){ if(!Array.isArray(ice)) ice=[ice];
+        for(const s of ice){ if(s && s.urls) list.push(s); } }   // solo voci valide
     }
-  }catch(e){ /* solo STUN */ }
+  }catch(e){ /* worker irraggiungibile/lento → solo STUN */ }
   return list;
 }
 const $ = s => document.querySelector(s);
@@ -233,12 +236,13 @@ async function deleteDevice(d){
 
 // ───────────────────────────── SESSIONE WEBRTC ────────────────────
 let pc=null, dc=null, dcFiles=null, sig=null, sessionId=null, current=null;
-let connWatch=null, retryCount=0;
+let connWatch=null, retryCount=0, gotVideo=false;
 function clearWatch(){ if(connWatch){ clearTimeout(connWatch); connWatch=null; } }
 // Se la connessione non si aggancia entro il tempo di guardia (o fallisce), ricrea la
 // sessione da zero (offerta e ICE freschi). Risolve il "resta in collegamento" dopo pausa.
 async function retrySession(){
   clearWatch();
+  if(gotVideo) return;   // se il video è già arrivato, NON ricreare la sessione
   if(retryCount>=3){ $('#sesStatus').textContent='connessione non riuscita — riprova a mano'; return; }
   retryCount++;
   $('#sesStatus').textContent='riprovo ('+retryCount+'/3)…';
@@ -249,19 +253,23 @@ async function retrySession(){
 
 async function startSession(d, isRetry){
   if(!isRetry) retryCount=0;
+  gotVideo=false;
   current = d; sessionId = crypto.randomUUID();
   $('#sesName').textContent = d.name || d.device_id;
   $('#sesStatus').textContent = isRetry ? ('riprovo ('+retryCount+'/3)…') : 'connessione…';
   $('#hint').style.display=''; $('#filePanel').classList.remove('on');
   $('#session').classList.add('on');
 
-  pc = new RTCPeerConnection({ iceServers: await getIce() });
+  // costruisci con STUN+TURN; se la lista TURN fosse malformata, ripiega su solo STUN
+  const ice = await getIce();
+  try { pc = new RTCPeerConnection({ iceServers: ice }); }
+  catch(e){ pc = new RTCPeerConnection({ iceServers: CFG.ICE }); }
   pc.addTransceiver('video', { direction:'recvonly' });
   dc = pc.createDataChannel('control');
   dc.onopen = () => sendVideoMode();         // comunica subito il profilo scelto
   dcFiles = pc.createDataChannel('files'); dcFiles.binaryType='arraybuffer'; dcFiles.onmessage = onFilesMessage;
 
-  pc.ontrack = (ev) => { $('#remote').srcObject = ev.streams[0]; $('#hint').style.display='none'; applyLatencyHint(); };
+  pc.ontrack = (ev) => { gotVideo=true; clearWatch(); $('#remote').srcObject = ev.streams[0]; $('#hint').style.display='none'; applyLatencyHint(); };
   pc.onicecandidate = (ev) => { if(ev.candidate) sendSignal('ice', ev.candidate); };
   pc.onconnectionstatechange = () => {
     const st = pc.connectionState;
