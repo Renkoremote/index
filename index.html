@@ -269,6 +269,8 @@ async function startSession(d, isRetry){
   dc.onopen = () => sendVideoMode();         // comunica subito il profilo scelto
   dcFiles = pc.createDataChannel('files'); dcFiles.binaryType='arraybuffer'; dcFiles.onmessage = onFilesMessage;
 
+  // buffer dei candidati ICE del dispositivo finché la risposta non è applicata
+  let remoteSet=false, iceQueue=[];
   // ── diagnostica visibile: mostra a che punto si rompe l'aggancio ──
   let gotAnswer=false, locN=0, remN=0;
   const diag = ()=>{ if(gotVideo||pc?.connectionState==='connected') return;
@@ -293,8 +295,21 @@ async function startSession(d, isRetry){
     .on('postgres_changes', { event:'INSERT', schema:'public', table:'signals', filter:'session_id=eq.'+sessionId },
       ({ new:row }) => {
         if(row.from_peer!=='device') return;
-        if(row.type==='answer'){ window._diagAnswer&&window._diagAnswer(); pc.setRemoteDescription(row.payload).catch(e=>$('#sesStatus').textContent='err answer: '+e.message); }
-        else if(row.type==='ice'){ window._diagRem&&window._diagRem(); pc.addIceCandidate(row.payload).catch(()=>{}); }
+        if(row.type==='answer'){
+          window._diagAnswer&&window._diagAnswer();
+          pc.setRemoteDescription(row.payload).then(()=>{
+            remoteSet=true;
+            // ora che la risposta è applicata, svuota i candidati messi in coda
+            iceQueue.forEach(c=> pc.addIceCandidate(c).catch(()=>{}));
+            iceQueue=[];
+          }).catch(e=>$('#sesStatus').textContent='err answer: '+e.message);
+        }
+        else if(row.type==='ice'){
+          window._diagRem&&window._diagRem();
+          // se la risposta non è ancora applicata, metti in coda (altrimenti il candidato va perso)
+          if(remoteSet) pc.addIceCandidate(row.payload).catch(()=>{});
+          else iceQueue.push(row.payload);
+        }
         else if(row.type==='bye'){ $('#sesStatus').textContent='chiusa dal dispositivo'; setTimeout(()=>endSession(false), 800); }
       }).subscribe();
 
