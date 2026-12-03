@@ -269,24 +269,32 @@ async function startSession(d, isRetry){
   dc.onopen = () => sendVideoMode();         // comunica subito il profilo scelto
   dcFiles = pc.createDataChannel('files'); dcFiles.binaryType='arraybuffer'; dcFiles.onmessage = onFilesMessage;
 
+  // ── diagnostica visibile: mostra a che punto si rompe l'aggancio ──
+  let gotAnswer=false, locN=0, remN=0;
+  const diag = ()=>{ if(gotVideo||pc?.connectionState==='connected') return;
+    $('#sesStatus').textContent = `${gotAnswer?'risposta✓':'no-risposta'} · ICE:${pc?pc.iceConnectionState:'-'} · cand L${locN}/R${remN}`; };
+  window._diagAnswer = ()=>{ gotAnswer=true; diag(); };
+  window._diagRem = ()=>{ remN++; diag(); };
+
   pc.ontrack = (ev) => { gotVideo=true; clearWatch(); $('#remote').srcObject = ev.streams[0]; $('#hint').style.display='none'; applyLatencyHint(); };
-  pc.onicecandidate = (ev) => { if(ev.candidate) sendSignal('ice', ev.candidate); };
+  pc.onicecandidate = (ev) => { if(ev.candidate){ locN++; diag(); sendSignal('ice', ev.candidate); } };
+  pc.oniceconnectionstatechange = () => diag();
   pc.onconnectionstatechange = () => {
     const st = pc.connectionState;
     if(st==='connected'){ clearWatch(); retryCount=0; $('#sesStatus').textContent='🟢 Collegato con ' + (d.name || d.device_id); applyLatencyHint(); }
-    else if(st==='failed'){ $('#sesStatus').textContent='connessione persa'; retrySession(); }
+    else if(st==='failed'){ $('#sesStatus').textContent='connessione persa (ICE fallito)'; retrySession(); }
     else if(st==='disconnected'){ $('#sesStatus').textContent='connessione instabile…'; }
   };
-  // guardia: se entro 10s non è "connected", ricrea la sessione
+  // guardia: se entro 15s non è "connected", ricrea la sessione
   clearWatch();
-  connWatch = setTimeout(()=>{ if(!pc || pc.connectionState!=='connected') retrySession(); }, 10000);
+  connWatch = setTimeout(()=>{ if(!pc || pc.connectionState!=='connected') retrySession(); }, 15000);
 
   sig = sb.channel('sig-'+sessionId)
     .on('postgres_changes', { event:'INSERT', schema:'public', table:'signals', filter:'session_id=eq.'+sessionId },
       ({ new:row }) => {
         if(row.from_peer!=='device') return;
-        if(row.type==='answer') pc.setRemoteDescription(row.payload);
-        else if(row.type==='ice') pc.addIceCandidate(row.payload).catch(()=>{});
+        if(row.type==='answer'){ window._diagAnswer&&window._diagAnswer(); pc.setRemoteDescription(row.payload).catch(e=>$('#sesStatus').textContent='err answer: '+e.message); }
+        else if(row.type==='ice'){ window._diagRem&&window._diagRem(); pc.addIceCandidate(row.payload).catch(()=>{}); }
         else if(row.type==='bye'){ $('#sesStatus').textContent='chiusa dal dispositivo'; setTimeout(()=>endSession(false), 800); }
       }).subscribe();
 
