@@ -172,11 +172,17 @@ async function startSession(d){
   // buffer dei candidati del dispositivo finché la risposta non è applicata
   let remoteSet=false, iceQueue=[], addedR=0, connected=false;
   const addRemote = c => pc.addIceCandidate(c).then(()=>{ addedR++; showIce(); }).catch(()=>{});
+  let myRelay=0;   // candidati relay (TURN) generati da QUESTO viewer
   function showIce(){ if(connected) return;
-    setStatus(`ICE:${pc?pc.iceConnectionState:'-'} · R${addedR}`); }
+    setStatus(`ICE:${pc?pc.iceConnectionState:'-'} · R${addedR} · rel${myRelay}`); }
 
   pc.ontrack = ev => { $('#remote').srcObject = ev.streams[0]; $('#wait').style.display='none'; };
-  pc.onicecandidate = ev => { if(ev.candidate) sendSignal(sessionId, d.device_id, 'ice', ev.candidate.toJSON()); };
+  pc.onicecandidate = ev => {
+    if(ev.candidate){
+      if(ev.candidate.type==='relay'){ myRelay++; showIce(); }
+      sendSignal(sessionId, d.device_id, 'ice', ev.candidate.toJSON());
+    }
+  };
   pc.oniceconnectionstatechange = () => {
     const s = pc.iceConnectionState;
     if(s==='connected'||s==='completed'){ connected=true; setStatus('🟢 collegato'); }
