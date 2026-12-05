@@ -165,10 +165,12 @@ async function startSession(d){
   $('#sName').textContent = d.name || d.device_id;
   $('#wait').style.display=''; setStatus('connessione…');
 
-  // reti diverse → solo relay TURN (stabile e passa i firewall), ma solo se il TURN c'è
+  // Il tablet fa da relay (candidati relay). Il viewer resta su "all": così usa il suo
+  // srflx per raggiungere il relay del tablet → coppia relay↔srflx (funziona), evitando
+  // il relay↔relay che Cloudflare non fa passare. Il viewer ha comunque il TURN come
+  // riserva se anche lui fosse dietro un NAT ostico.
   const iceList = await getIce();
-  const hasTurn = iceList.some(s => (Array.isArray(s.urls)?s.urls:[s.urls]).some(u=>/^turns?:/.test(u)));
-  pc = new RTCPeerConnection({ iceServers: iceList, iceTransportPolicy: hasTurn ? 'relay' : 'all' });
+  pc = new RTCPeerConnection({ iceServers: iceList, iceTransportPolicy: 'all' });
   dc = pc.createDataChannel('control');
   pc.addTransceiver('video', { direction:'recvonly' });
 
