@@ -42,6 +42,11 @@
   <div id="bar">
     <span class="nm" id="sName"></span>
     <span class="status" id="sStatus"></span>
+    <select id="vmode" title="Modalità video">
+      <option value="fast">⚡ Reattiva</option>
+      <option value="balanced" selected>⚖️ Equilibrata</option>
+      <option value="quality">🔍 Qualità</option>
+    </select>
     <button id="btnClose" class="danger">✕ Disconnetti</button>
   </div>
   <div id="stage">
@@ -157,6 +162,20 @@ function subscribeSignals(sessionId, onMsg){
 let pc=null, dc=null, chan=null, current=null, statsTimer=null;
 function setStatus(s){ $('#sStatus').textContent = s || ''; }
 
+// ---- modalità video (Reattiva / Equilibrata / Qualità) ----
+function currentVMode(){ return localStorage.getItem('rr_vmode') || 'balanced'; }
+function applyLatencyHint(){
+  if(!pc) return;
+  const m = currentVMode();
+  const delay = m==='fast'?0 : m==='quality'?0.2 : 0.08;   // secondi di buffer
+  const jit   = m==='fast'?0 : m==='quality'?200 : 80;      // ms
+  pc.getReceivers().forEach(r=>{ if(r.track && r.track.kind==='video'){
+    try{ r.playoutDelayHint = delay; }catch(e){}
+    try{ r.jitterBufferTarget = jit; }catch(e){}
+  }});
+}
+function sendVideoMode(){ if(dc && dc.readyState==='open') dc.send(JSON.stringify({ t:'vmode', mode: currentVMode() })); }
+
 async function startSession(d){
   current = d;
   const sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())+Math.random());
@@ -172,6 +191,7 @@ async function startSession(d){
   const iceList = await getIce();
   pc = new RTCPeerConnection({ iceServers: iceList, iceTransportPolicy: 'all' });
   dc = pc.createDataChannel('control');
+  dc.onopen = () => sendVideoMode();        // comunica subito la modalità scelta
   pc.addTransceiver('video', { direction:'recvonly' });
 
   // buffer dei candidati del dispositivo finché la risposta non è applicata
@@ -181,7 +201,7 @@ async function startSession(d){
   function showIce(){ if(connected) return;
     setStatus(`ICE:${pc?pc.iceConnectionState:'-'} · R${addedR} · rel${myRelay}${devDiag?' · DEV '+devDiag:''}`); }
 
-  pc.ontrack = ev => { $('#remote').srcObject = ev.streams[0]; $('#wait').style.display='none'; };
+  pc.ontrack = ev => { $('#remote').srcObject = ev.streams[0]; $('#wait').style.display='none'; applyLatencyHint(); };
   pc.onicecandidate = ev => {
     if(ev.candidate){
       if(ev.candidate.type==='relay'){ myRelay++; showIce(); }
@@ -281,6 +301,8 @@ $('#btnLogin').onclick = async ()=>{
 $('#btnRefresh').onclick = loadDevices;
 $('#search').oninput = renderDevices;
 $('#btnClose').onclick = ()=> endSession(true);
+$('#vmode').value = currentVMode();
+$('#vmode').onchange = (e)=>{ localStorage.setItem('rr_vmode', e.target.value); applyLatencyHint(); sendVideoMode(); };
 
 loadCfg();
 // espone funzioni per i test automatici headless

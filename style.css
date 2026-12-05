@@ -42,6 +42,9 @@ label{font-size:12px;color:var(--dim);display:block;margin:8px 0 3px}
 #bar{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--accent);color:#fff}
 #bar .nm{flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #bar .status{font-size:12px;opacity:.95;white-space:nowrap}
+#vmode{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.4);
+  border-radius:8px;font-size:13px;padding:7px 9px;cursor:pointer}
+#vmode option{color:#15202b}
 #stage{flex:1;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
 #remote{max-width:100%;max-height:100%;background:#000}
 #wait{position:absolute;color:#9aa7b4;font-size:14px}
