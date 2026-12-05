@@ -165,7 +165,10 @@ async function startSession(d){
   $('#sName').textContent = d.name || d.device_id;
   $('#wait').style.display=''; setStatus('connessione…');
 
-  pc = new RTCPeerConnection({ iceServers: await getIce() });
+  // reti diverse → solo relay TURN (stabile e passa i firewall), ma solo se il TURN c'è
+  const iceList = await getIce();
+  const hasTurn = iceList.some(s => (Array.isArray(s.urls)?s.urls:[s.urls]).some(u=>/^turns?:/.test(u)));
+  pc = new RTCPeerConnection({ iceServers: iceList, iceTransportPolicy: hasTurn ? 'relay' : 'all' });
   dc = pc.createDataChannel('control');
   pc.addTransceiver('video', { direction:'recvonly' });
 
