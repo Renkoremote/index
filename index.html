@@ -349,13 +349,22 @@ async function startSession(d){
     setStatus('DEBUG attivo…');
     statsTimer = setInterval(async ()=>{
       if(connected){ clearInterval(statsTimer); return; }
-      let pairs='';
-      try{ const st=await pc.getStats(); const c={}, pr=[];
-        st.forEach(r=>{ if(r.type==='local-candidate'||r.type==='remote-candidate') c[r.id]=r.candidateType;
-          if(r.type==='candidate-pair') pr.push(r); });
-        pairs = pr.map(p=>(c[p.localCandidateId]||'?')+'/'+(c[p.remoteCandidateId]||'?')+':'+p.state).slice(0,8).join(' ');
+      let line='';
+      try{ const st=await pc.getStats(); const c={}, pr=[]; let lh=0,ls=0,lr=0;
+        st.forEach(r=>{
+          if(r.type==='local-candidate'||r.type==='remote-candidate') c[r.id]=r.candidateType;
+          if(r.type==='local-candidate'){ if(r.candidateType==='host')lh++; else if(r.candidateType==='srflx')ls++; else if(r.candidateType==='relay')lr++; }
+          if(r.type==='candidate-pair') pr.push(r);
+        });
+        let ok=0,prog=0,fail=0,sel='';
+        pr.forEach(p=>{ if(p.state==='succeeded'){ok++; if(!sel)sel=(c[p.localCandidateId]||'?')+'/'+(c[p.remoteCandidateId]||'?');}
+          else if(p.state==='failed')fail++; else prog++; });
+        // mostra solo le coppie che coinvolgono un relay remoto (le utili), max 6
+        const useful = pr.filter(p=>(c[p.remoteCandidateId]==='relay'))
+          .map(p=>(c[p.localCandidateId]||'?')+'/'+(c[p.remoteCandidateId]||'?')+':'+p.state.slice(0,4)).slice(0,6).join(' ');
+        line = ` L:h${lh}s${ls}r${lr} ok${ok}/prog${prog}/fail${fail}${sel?' SEL='+sel:''}${useful?' | '+useful:''}`;
       }catch(e){}
-      setStatus(`ICE:${pc?pc.iceConnectionState:'-'} R${addedR} rel${myRelay}${devDiag?' DEV['+devDiag+']':''}${pairs?' | '+pairs:''}`);
+      setStatus(`ICE:${pc?pc.iceConnectionState:'-'} R${addedR}${devDiag?' DEV['+devDiag+']':''}${line}`);
     }, 1000);
   }
 
