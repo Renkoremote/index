@@ -199,7 +199,9 @@ async function startSession(d){
         remoteSet=true; iceQueue.forEach(addRemote); iceQueue=[];
       }).catch(e=> setStatus('err answer: '+e.message));
     } else if(row.type==='ice'){
-      if(remoteSet) addRemote(row.payload); else iceQueue.push(row.payload);
+      // un "ice" con {m:...} è in realtà una diagnostica del tablet, non un candidato
+      if(row.payload && row.payload.m){ devDiag = row.payload.m; showIce(); }
+      else if(remoteSet) addRemote(row.payload); else iceQueue.push(row.payload);
     } else if(row.type==='diag'){
       devDiag = (row.payload && row.payload.m) || ''; showIce();
     } else if(row.type==='bye'){
