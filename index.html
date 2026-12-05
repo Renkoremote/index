@@ -305,21 +305,18 @@ async function startSession(d){
 
   // buffer dei candidati del dispositivo finché la risposta non è applicata
   let remoteSet=false, iceQueue=[], connected=false;
-  // diagnostica attiva solo con ?debug=1 nell'URL
-  const DEBUG = /[?&]debug/.test(location.search);
+  // diagnostica attiva con ?debug=1 (o #debug) nell'URL
+  const DEBUG = /debug/.test(location.search + location.hash);
   let addedR=0, myRelay=0, devDiag='', statsTimer=null;
-  function dbg(){ if(!DEBUG||connected) return;
-    setStatus(`ICE:${pc?pc.iceConnectionState:'-'} R${addedR} rel${myRelay}${devDiag?' · DEV '+devDiag:''}`); }
-  const addRemote = c => pc.addIceCandidate(c).then(()=>{ addedR++; dbg(); }).catch(()=>{});
+  const addRemote = c => pc.addIceCandidate(c).then(()=>{ addedR++; }).catch(()=>{});
 
   pc.ontrack = ev => { $('#remote').srcObject = ev.streams[0]; $('#wait').style.display='none'; applyLatencyHint(); };
-  pc.onicecandidate = ev => { if(ev.candidate){ if(DEBUG && ev.candidate.type==='relay'){ myRelay++; dbg(); }
+  pc.onicecandidate = ev => { if(ev.candidate){ if(ev.candidate.type==='relay') myRelay++;
     sendSignal(sessionId, d.device_id, 'ice', ev.candidate.toJSON()); } };
   pc.oniceconnectionstatechange = () => {
     const s = pc.iceConnectionState;
     if(s==='connected'||s==='completed'){ connected=true; if(statsTimer)clearInterval(statsTimer); setStatus('🟢 Collegato'); }
-    else if(s==='failed') setStatus(DEBUG?'ICE FAILED R'+addedR+' rel'+myRelay:'Connessione non riuscita');
-    else if(s==='checking') DEBUG?dbg():setStatus('Connessione…');
+    else if(!DEBUG){ if(s==='failed') setStatus('Connessione non riuscita'); else if(s==='checking') setStatus('Connessione…'); }
   };
 
   chan = subscribeSignals(sessionId, row => {
@@ -328,23 +325,27 @@ async function startSession(d){
         remoteSet=true; iceQueue.forEach(addRemote); iceQueue=[];
       }).catch(()=>{});
     } else if(row.type==='ice'){
-      // un "ice" con {m:...} è la diagnostica del tablet: in debug la mostro, non è un candidato
-      if(row.payload && row.payload.m){ if(DEBUG){ devDiag=row.payload.m; dbg(); } return; }
+      if(row.payload && row.payload.m){ devDiag=row.payload.m; return; }   // diagnostica tablet, non un candidato
       if(remoteSet) addRemote(row.payload); else iceQueue.push(row.payload);
     } else if(row.type==='bye'){
       setStatus('Chiusa dal dispositivo'); setTimeout(()=>endSession(false), 600);
     }
   });
 
-  // in debug: ogni 3s mostra le coppie di candidati ICE e il loro stato
-  if(DEBUG) statsTimer = setInterval(async ()=>{
-    if(connected||!pc) return;
-    try{ const st=await pc.getStats(); const c={}; const pr=[];
-      st.forEach(r=>{ if(r.type==='local-candidate'||r.type==='remote-candidate') c[r.id]=r.candidateType;
-        if(r.type==='candidate-pair') pr.push(r); });
-      setStatus('PAIRS '+(pr.map(p=>(c[p.localCandidateId]||'?')+'/'+(c[p.remoteCandidateId]||'?')+':'+p.state).join('  ')||'-'));
-    }catch(e){}
-  }, 3000);
+  // in debug: aggiorna la riga ogni secondo con stato ICE, candidati e coppie
+  if(DEBUG){
+    setStatus('DEBUG attivo…');
+    statsTimer = setInterval(async ()=>{
+      if(connected){ clearInterval(statsTimer); return; }
+      let pairs='';
+      try{ const st=await pc.getStats(); const c={}, pr=[];
+        st.forEach(r=>{ if(r.type==='local-candidate'||r.type==='remote-candidate') c[r.id]=r.candidateType;
+          if(r.type==='candidate-pair') pr.push(r); });
+        pairs = pr.map(p=>(c[p.localCandidateId]||'?')+'/'+(c[p.remoteCandidateId]||'?')+':'+p.state).slice(0,8).join(' ');
+      }catch(e){}
+      setStatus(`ICE:${pc?pc.iceConnectionState:'-'} R${addedR} rel${myRelay}${devDiag?' DEV['+devDiag+']':''}${pairs?' | '+pairs:''}`);
+    }, 1000);
+  }
 
   // crea e invia l'offerta
   const offer = await pc.createOffer({ offerToReceiveVideo:true });
