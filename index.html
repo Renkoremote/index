@@ -11,8 +11,13 @@
 
 <!-- ======== HOME: login + lista dispositivi ======== -->
 <div id="home">
-  <h1>Renko Remote</h1>
-  <p class="sub">Controllo remoto della tua flotta di tablet POS.</p>
+  <header id="brand">
+    <div class="logo">◎</div>
+    <div>
+      <h1>Renko Remote</h1>
+      <p class="sub">Controllo remoto della tua flotta di tablet POS.</p>
+    </div>
+  </header>
 
   <div class="card">
     <div class="row">
@@ -22,20 +27,33 @@
     <details>
       <summary>Impostazioni Supabase</summary>
       <label>URL progetto Supabase</label>
-      <input id="sbUrl" class="grow" placeholder="https://xxxx.supabase.co" style="width:100%">
+      <input id="sbUrl" placeholder="https://xxxx.supabase.co" style="width:100%">
       <label>Chiave anon / publishable</label>
-      <input id="sbKey" class="grow" placeholder="sb_publishable_..." style="width:100%">
+      <input id="sbKey" placeholder="sb_publishable_..." style="width:100%">
     </details>
   </div>
 
   <div id="listCard" class="card hidden">
-    <div class="row" style="margin-bottom:10px">
+    <div class="listhead">
       <input id="search" class="grow" placeholder="Cerca dispositivo o gruppo…">
-      <button id="btnRefresh" class="ghost">Aggiorna</button>
+      <button id="btnRefresh" class="ghost" title="Aggiorna">⟳</button>
     </div>
     <div id="devlist" class="devlist"></div>
   </div>
 </div>
+
+<!-- ======== MODALE (gruppo / eliminazione) ======== -->
+<div id="modal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-title" id="mTitle"></div>
+    <div id="mBody"></div>
+    <div class="modal-actions">
+      <button id="mCancel" class="ghost">Annulla</button>
+      <button id="mOk" class="btn">Salva</button>
+    </div>
+  </div>
+</div>
+<datalist id="groupList"></datalist>
 
 <!-- ======== SESSIONE ======== -->
 <div id="session" class="hidden">
@@ -119,7 +137,13 @@ function isOnline(d){
   if(!d.last_seen) return false;
   return (Date.now() - new Date(d.last_seen).getTime()) < 90000;
 }
+function esc(s){ return (s||'').replace(/[&<>"]/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c])); }
+
 function renderDevices(){
+  // popola l'elenco gruppi esistenti (per il campo con suggerimenti)
+  const allGroups = [...new Set(devices.map(d=>d.group_name).filter(Boolean))].sort();
+  $('#groupList').innerHTML = allGroups.map(g=>`<option value="${esc(g)}">`).join('');
+
   const q = $('#search').value.trim().toLowerCase();
   const box = $('#devlist'); box.innerHTML = '';
   const list = devices.filter(d =>
@@ -128,16 +152,70 @@ function renderDevices(){
   const groups = {};
   list.forEach(d => { const g = d.group_name || 'Senza gruppo'; (groups[g] = groups[g]||[]).push(d); });
   Object.keys(groups).sort().forEach(g => {
-    const h = document.createElement('div'); h.className='grp'; h.textContent=g; box.appendChild(h);
+    const h = document.createElement('div'); h.className='grp';
+    h.innerHTML = `<span>${esc(g)}</span><span class="grp-n">${groups[g].length}</span>`;
+    box.appendChild(h);
     groups[g].sort((a,b)=>(a.name||'').localeCompare(b.name||'')).forEach(d => {
       const el = document.createElement('div'); el.className='dev';
-      el.innerHTML = `<span class="dot ${isOnline(d)?'on':''}"></span>
-        <div><div class="nm">${d.name||d.device_id}</div>
-        <div class="meta">${isOnline(d)?'online':'offline'} · ${d.device_id}</div></div>`;
-      el.onclick = ()=> startSession(d);
+      el.innerHTML = `
+        <span class="dot ${isOnline(d)?'on':''}"></span>
+        <div class="dev-main">
+          <div class="nm">${esc(d.name||d.device_id)}</div>
+          <div class="meta">${isOnline(d)?'online':'offline'} · ${esc(d.device_id)}</div>
+        </div>
+        <div class="dev-actions">
+          <button class="iconbtn" data-a="grp" title="Gruppo">📁</button>
+          <button class="iconbtn del" data-a="del" title="Elimina">🗑</button>
+        </div>`;
+      el.querySelector('.dev-main').onclick = ()=> startSession(d);
+      el.querySelector('.dot').onclick = ()=> startSession(d);
+      el.querySelector('[data-a="grp"]').onclick = (e)=>{ e.stopPropagation(); openGroupModal(d); };
+      el.querySelector('[data-a="del"]').onclick = (e)=>{ e.stopPropagation(); openDeleteModal(d); };
       box.appendChild(el);
     });
   });
+}
+
+// ---------- Modale riutilizzabile ----------
+function closeModal(){ $('#modal').classList.add('hidden'); }
+function openModal(title, bodyHtml, okLabel, onOk){
+  $('#mTitle').textContent = title;
+  $('#mBody').innerHTML = bodyHtml;
+  $('#mOk').textContent = okLabel;
+  $('#mOk').className = okLabel.toLowerCase().includes('elimin') ? 'danger' : 'btn';
+  $('#mOk').onclick = onOk;
+  $('#modal').classList.remove('hidden');
+}
+$('#mCancel') && ($('#mCancel').onclick = closeModal);
+document.addEventListener('click', e=>{ if(e.target && e.target.id==='modal') closeModal(); });
+
+function openGroupModal(d){
+  openModal('Gruppo di ' + (d.name||d.device_id),
+    `<label>Nome gruppo (vuoto = nessun gruppo)</label>
+     <input id="mGroup" list="groupList" value="${esc(d.group_name||'')}" placeholder="Es. nome cliente" style="width:100%">`,
+    'Salva',
+    async ()=>{
+      const g = ($('#mGroup').value || '').trim();
+      const { error } = await sb.from('devices').update({ group_name: g || null }).eq('device_id', d.device_id);
+      closeModal();
+      if(error){ alert('Errore: ' + error.message); return; }
+      await loadDevices();
+    });
+  setTimeout(()=>{ const i=$('#mGroup'); if(i){ i.focus(); i.select(); } }, 50);
+}
+
+function openDeleteModal(d){
+  openModal('Elimina dispositivo',
+    `<p>Vuoi eliminare <b>${esc(d.name||d.device_id)}</b> dalla lista?</p>
+     <p class="muted">Il tablet, se ancora attivo, ricomparirà al prossimo avvio dell'app.</p>`,
+    'Elimina',
+    async ()=>{
+      await sb.from('signals').delete().eq('device_id', d.device_id).then(()=>{}, ()=>{});
+      const { error } = await sb.from('devices').delete().eq('device_id', d.device_id);
+      closeModal();
+      if(error){ alert('Errore: ' + error.message); return; }
+      await loadDevices();
+    });
 }
 
 // ---------- Segnalazione (Supabase) ----------
@@ -159,7 +237,7 @@ function subscribeSignals(sessionId, onMsg){
 }
 
 // ---------- Sessione WebRTC ----------
-let pc=null, dc=null, chan=null, current=null, statsTimer=null;
+let pc=null, dc=null, chan=null, current=null;
 function setStatus(s){ $('#sStatus').textContent = s || ''; }
 
 // ---- modalità video (Reattiva / Equilibrata / Qualità) ----
@@ -195,39 +273,29 @@ async function startSession(d){
   pc.addTransceiver('video', { direction:'recvonly' });
 
   // buffer dei candidati del dispositivo finché la risposta non è applicata
-  let remoteSet=false, iceQueue=[], addedR=0, connected=false;
-  const addRemote = c => pc.addIceCandidate(c).then(()=>{ addedR++; showIce(); }).catch(()=>{});
-  let myRelay=0, devDiag='';   // relay del viewer / ultimo stato del tablet
-  function showIce(){ if(connected) return;
-    setStatus(`ICE:${pc?pc.iceConnectionState:'-'} · R${addedR} · rel${myRelay}${devDiag?' · DEV '+devDiag:''}`); }
+  let remoteSet=false, iceQueue=[], connected=false;
+  const addRemote = c => pc.addIceCandidate(c).catch(()=>{});
 
   pc.ontrack = ev => { $('#remote').srcObject = ev.streams[0]; $('#wait').style.display='none'; applyLatencyHint(); };
-  pc.onicecandidate = ev => {
-    if(ev.candidate){
-      if(ev.candidate.type==='relay'){ myRelay++; showIce(); }
-      sendSignal(sessionId, d.device_id, 'ice', ev.candidate.toJSON());
-    }
-  };
+  pc.onicecandidate = ev => { if(ev.candidate) sendSignal(sessionId, d.device_id, 'ice', ev.candidate.toJSON()); };
   pc.oniceconnectionstatechange = () => {
     const s = pc.iceConnectionState;
-    if(s==='connected'||s==='completed'){ connected=true; if(statsTimer){clearInterval(statsTimer);statsTimer=null;} setStatus('🟢 collegato'); }
-    else if(s==='failed') setStatus('ICE fallito (serve TURN?) · R'+addedR);
-    else if(s!=='closed') showIce();
+    if(s==='connected'||s==='completed'){ connected=true; setStatus('🟢 Collegato'); }
+    else if(s==='failed') setStatus('Connessione non riuscita');
+    else if(s==='checking') setStatus('Connessione…');
   };
 
   chan = subscribeSignals(sessionId, row => {
     if(row.type==='answer'){
       pc.setRemoteDescription(row.payload).then(()=>{
         remoteSet=true; iceQueue.forEach(addRemote); iceQueue=[];
-      }).catch(e=> setStatus('err answer: '+e.message));
+      }).catch(()=>{});
     } else if(row.type==='ice'){
-      // un "ice" con {m:...} è in realtà una diagnostica del tablet, non un candidato
-      if(row.payload && row.payload.m){ devDiag = row.payload.m; showIce(); }
-      else if(remoteSet) addRemote(row.payload); else iceQueue.push(row.payload);
-    } else if(row.type==='diag'){
-      devDiag = (row.payload && row.payload.m) || ''; showIce();
+      // un "ice" con {m:...} è una vecchia diagnostica del tablet: da ignorare, non è un candidato
+      if(row.payload && row.payload.m) return;
+      if(remoteSet) addRemote(row.payload); else iceQueue.push(row.payload);
     } else if(row.type==='bye'){
-      setStatus('chiusa dal dispositivo'); setTimeout(()=>endSession(false), 600);
+      setStatus('Chiusa dal dispositivo'); setTimeout(()=>endSession(false), 600);
     }
   });
 
@@ -239,25 +307,9 @@ async function startSession(d){
   // comando di controllo (tap/swipe/tasti)
   window._sendCtl = o => { if(dc && dc.readyState==='open') dc.send(JSON.stringify(o)); };
   current._sessionId = sessionId;
-
-  // diagnostica coppie ICE: ogni 3s, finché non connesso, mostra tipo+stato delle coppie
-  statsTimer = setInterval(async () => {
-    if(connected || !pc) return;
-    try{
-      const st = await pc.getStats(); const cand = {}; const pairs = [];
-      st.forEach(r => {
-        if(r.type==='local-candidate'||r.type==='remote-candidate') cand[r.id]=r.candidateType;
-        if(r.type==='candidate-pair') pairs.push(r);
-      });
-      const s = pairs.map(p => (cand[p.localCandidateId]||'?')+'/'+(cand[p.remoteCandidateId]||'?')+':'+p.state)
-        .join('  ') || '(nessuna coppia)';
-      setStatus('PAIRS ' + s);
-    }catch(e){}
-  }, 3000);
 }
 
 async function endSession(notify){
-  if(statsTimer){ clearInterval(statsTimer); statsTimer=null; }
   if(notify && current) { try{ await sendSignal(current._sessionId, current.device_id, 'bye', {}); }catch(e){} }
   if(chan) { try{ sb.removeChannel(chan); }catch(e){} chan=null; }
   if(pc) { try{ pc.close(); }catch(e){} pc=null; }
