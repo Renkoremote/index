@@ -122,6 +122,17 @@ const TURN = {
   secret: 'rnk-turn-7f3a9c2e51'
 };
 
+// Relay TURN sulla porta 443 (TCP/TLS): serve sulle reti chiuse (ristoranti, hotel)
+// che bloccano le porte TURN standard 3478/5349 e lasciano passare solo la 443 —
+// esattamente come fa AnyDesk. Cloudflare NON offre la 443, quindi aggiungiamo un
+// relay esterno su 443 a fianco di Cloudflare. Di default OpenRelay (metered.ca);
+// se hai un tuo account metered, sostituisci urls/username/credential qui sotto.
+const RELAY443 = [
+  { urls: 'turn:openrelay.metered.ca:443',               username: 'openrelayproject', credential: 'openrelayproject' },
+  { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
+  { urls: 'turns:openrelay.metered.ca:443?transport=tcp',username: 'openrelayproject', credential: 'openrelayproject' }
+];
+
 // STUN + TURN (relay Cloudflare). Segreto in query (?s=) per evitare il preflight CORS.
 // Se il Worker non risponde entro 2.5s si resta su STUN, senza bloccare la connessione.
 async function getIce(){
@@ -137,6 +148,7 @@ async function getIce(){
         for(const s of ice){ if(s && s.urls) list.push(s); } }
     }
   }catch(e){ /* solo STUN */ }
+  for(const s of RELAY443) list.push(s);   // relay 443 sempre presente (reti chiuse)
   return list;
 }
 
