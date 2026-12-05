@@ -65,11 +65,41 @@
       <option value="balanced" selected>⚖️ Equilibrata</option>
       <option value="quality">🔍 Qualità</option>
     </select>
+    <button id="btnFiles" class="ghost">📁 File</button>
     <button id="btnClose" class="danger">✕ Disconnetti</button>
   </div>
   <div id="stage">
     <video id="remote" autoplay playsinline muted></video>
     <div id="wait">In attesa del video dal dispositivo…</div>
+
+    <!-- pannello trasferimento file -->
+    <div id="filePanel" class="hidden">
+      <div class="fp-head">
+        <span>Trasferimento file</span>
+        <button id="fmClose" class="ghost">✕ Chiudi</button>
+      </div>
+      <div class="fp-body">
+        <div class="fp-col">
+          <div class="fp-bar">
+            <span class="fp-title">💻 Il tuo PC</span>
+            <button id="pcPick" class="ghost">Scegli cartella</button>
+            <button id="pcSendSel" class="btn" style="display:none"></button>
+          </div>
+          <div class="fp-path" id="pcPath">nessuna cartella aperta</div>
+          <div id="pcList" class="fp-list"></div>
+        </div>
+        <div class="fp-col">
+          <div class="fp-bar">
+            <span class="fp-title">📱 Dispositivo</span>
+            <button id="devUp" class="ghost">⬆︎ Su</button>
+            <button id="devGetSel" class="btn" style="display:none"></button>
+          </div>
+          <div class="fp-path" id="devPath"></div>
+          <div id="devList" class="fp-list"></div>
+        </div>
+      </div>
+      <div class="fp-status" id="fmStatus"></div>
+    </div>
   </div>
   <div id="keys">
     <button data-k="back">◀ Indietro</button>
@@ -237,7 +267,7 @@ function subscribeSignals(sessionId, onMsg){
 }
 
 // ---------- Sessione WebRTC ----------
-let pc=null, dc=null, chan=null, current=null;
+let pc=null, dc=null, dcFiles=null, chan=null, current=null;
 function setStatus(s){ $('#sStatus').textContent = s || ''; }
 
 // ---- modalità video (Reattiva / Equilibrata / Qualità) ----
@@ -270,6 +300,7 @@ async function startSession(d){
   pc = new RTCPeerConnection({ iceServers: iceList, iceTransportPolicy: 'all' });
   dc = pc.createDataChannel('control');
   dc.onopen = () => sendVideoMode();        // comunica subito la modalità scelta
+  dcFiles = pc.createDataChannel('files'); dcFiles.binaryType='arraybuffer'; dcFiles.onmessage = onFilesMessage;
   pc.addTransceiver('video', { direction:'recvonly' });
 
   // buffer dei candidati del dispositivo finché la risposta non è applicata
@@ -313,10 +344,127 @@ async function endSession(notify){
   if(notify && current) { try{ await sendSignal(current._sessionId, current.device_id, 'bye', {}); }catch(e){} }
   if(chan) { try{ sb.removeChannel(chan); }catch(e){} chan=null; }
   if(pc) { try{ pc.close(); }catch(e){} pc=null; }
-  dc=null;
+  dc=null; dcFiles=null;
+  $('#filePanel').classList.add('hidden'); devPath=''; devSel.clear(); pcSel.clear();
+  $('#devList').innerHTML=''; $('#pcList').innerHTML='';
   $('#session').classList.add('hidden');
   $('#home').classList.remove('hidden');
   loadDevices();
+}
+
+// ======================= TRASFERIMENTO FILE =======================
+let devPath='', devUpPath='', incoming=null, incomingResolve=null, dlLabel='';
+let pcDirHandle=null, pcStack=[];
+let devSel=new Set(), pcSel=new Map();
+
+function human(n){ if(n<1024)return n+' B'; if(n<1048576)return (n/1024).toFixed(1)+' KB';
+  if(n<1073741824)return (n/1048576).toFixed(1)+' MB'; return (n/1073741824).toFixed(1)+' GB'; }
+function fmStatus(s){ $('#fmStatus').textContent = s || ''; }
+function fpSend(o){ if(dcFiles && dcFiles.readyState==='open') dcFiles.send(JSON.stringify(o)); }
+
+function toggleSelDev(full,row){ if(devSel.has(full)){devSel.delete(full);row.classList.remove('sel');}
+  else{devSel.add(full);row.classList.add('sel');} updateSelBars(); }
+function toggleSelPc(name,handle,row){ if(pcSel.has(name)){pcSel.delete(name);row.classList.remove('sel');}
+  else{pcSel.set(name,handle);row.classList.add('sel');} updateSelBars(); }
+function updateSelBars(){
+  const d=$('#devGetSel'); d.style.display=devSel.size?'':'none'; d.textContent=`◀ Scarica ${devSel.size}`;
+  const p=$('#pcSendSel'); p.style.display=pcSel.size?'':'none'; p.textContent=`▶ Invia ${pcSel.size}`;
+}
+
+function onFilesMessage(e){
+  if(typeof e.data !== 'string'){
+    if(incoming){ incoming.chunks.push(e.data); incoming.recv += (e.data.byteLength||e.data.size||0);
+      if(incoming.size) fmStatus(`${incoming.label} — ${Math.floor(incoming.recv/incoming.size*100)}%`); }
+    return;
+  }
+  const m = JSON.parse(e.data);
+  if(m.op==='ls_res'){ devPath=m.path; devUpPath=m.up; renderDev(m); fmStatus(''); }
+  else if(m.op==='err'){ fmStatus('⚠ '+m.msg); }
+  else if(m.op==='get_begin'){ incoming={name:m.name,size:m.size,chunks:[],recv:0,label:dlLabel||('scarico '+m.name)}; fmStatus(incoming.label+'…'); }
+  else if(m.op==='get_end'){ finishIncoming(); }
+  else if(m.op==='put_ok'){ fpSend({op:'ls',path:devPath}); }
+}
+
+function renderDev(m){
+  $('#devPath').textContent = m.path; devSel.clear();
+  const box=$('#devList'); box.innerHTML='';
+  (m.entries||[]).forEach(en=>{
+    const full = m.path.replace(/\/$/,'') + '/' + en.n;
+    const row=document.createElement('div'); row.className='frow';
+    row.innerHTML = `<span class="ic">${en.d?'📁':'📄'}</span><span class="nm">${esc(en.n)}</span>
+      <span class="sz">${en.d?'':human(en.s)}</span>
+      ${en.d?'':'<button class="act">Scarica ◀</button>'}`;
+    const hit=()=>{ if(en.d) fpSend({op:'ls',path:full}); else toggleSelDev(full,row); };
+    row.querySelector('.nm').onclick=hit; row.querySelector('.ic').onclick=hit;
+    const a=row.querySelector('.act'); if(a) a.onclick=(ev)=>{ev.stopPropagation(); devToPc(full,en.n);};
+    box.appendChild(row);
+  });
+  updateSelBars();
+}
+
+async function renderPc(){
+  const box=$('#pcList'); box.innerHTML=''; pcSel.clear(); updateSelBars();
+  if(!window.showDirectoryPicker){ box.innerHTML='<div class="empty">Browser senza accesso cartelle. Usa Chrome/Edge.</div>'; return; }
+  const handle = pcStack[pcStack.length-1] || pcDirHandle;
+  if(!handle){ $('#pcPath').textContent='nessuna cartella aperta'; return; }
+  $('#pcPath').textContent = pcStack.map(h=>h.name).join(' / ') || handle.name;
+  const items=[];
+  for await (const [name,h] of handle.entries()) items.push([name,h]);
+  items.sort((a,b)=> (a[1].kind===b[1].kind) ? a[0].localeCompare(b[0]) : (a[1].kind==='directory'?-1:1));
+  if(pcStack.length>1){
+    const up=document.createElement('div'); up.className='frow'; up.innerHTML='<span class="ic">⬆︎</span><span class="nm">..</span>';
+    up.onclick=()=>{ pcStack.pop(); renderPc(); }; box.appendChild(up);
+  }
+  for(const [name,h] of items){
+    const dir = h.kind==='directory';
+    const row=document.createElement('div'); row.className='frow';
+    row.innerHTML = `<span class="ic">${dir?'📁':'📄'}</span><span class="nm">${esc(name)}</span>
+      ${dir?'':'<button class="act">▶ Invia</button>'}`;
+    const hit=()=>{ if(dir){ pcStack.push(h); renderPc(); } else { toggleSelPc(name,h,row); } };
+    row.querySelector('.nm').onclick=hit; row.querySelector('.ic').onclick=hit;
+    const a=row.querySelector('.act'); if(a) a.onclick=(ev)=>{ev.stopPropagation(); pcToDev(h,name);};
+    box.appendChild(row);
+  }
+}
+
+async function pcToDev(fileHandle,name,idx,total){
+  const pfx = total?`(${idx}/${total}) `:'';
+  const file = await fileHandle.getFile();
+  fpSend({op:'put_begin', path:devPath, name});
+  const CHUNK=16*1024; const buf=await file.arrayBuffer(); const tot=buf.byteLength||1;
+  for(let off=0; off<buf.byteLength; off+=CHUNK){
+    while(dcFiles.bufferedAmount>1_000_000) await new Promise(r=>setTimeout(r,15));
+    dcFiles.send(buf.slice(off, off+CHUNK));
+    fmStatus(`${pfx}invio ${name} — ${Math.floor(Math.min(off+CHUNK,buf.byteLength)/tot*100)}%`);
+  }
+  fpSend({op:'put_end'});
+  while(dcFiles.bufferedAmount>0) await new Promise(r=>setTimeout(r,15));
+  if(!total) fmStatus('inviato ✓');
+}
+
+async function devToPc(path,name,idx,total){
+  const pfx = total?`(${idx}/${total}) `:'';
+  dlLabel = `${pfx}scarico ${name}`;
+  const blobP = new Promise(res=> incomingResolve=res);
+  fpSend({op:'get', path});
+  const blob = await blobP; dlLabel='';
+  try{
+    if(pcDirHandle){
+      const dir = pcStack[pcStack.length-1] || pcDirHandle;
+      const fh = await dir.getFileHandle(name, {create:true});
+      const w = await fh.createWritable(); await w.write(blob); await w.close();
+      fmStatus(`${name} salvato sul PC ✓`); renderPc();
+    } else {
+      const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click();
+      fmStatus(`${name} scaricato ✓`);
+    }
+  }catch(err){ fmStatus('Errore salvataggio: '+err.message); }
+}
+
+function finishIncoming(){
+  if(!incoming) return;
+  const blob = new Blob(incoming.chunks); const r=incomingResolve;
+  incoming=null; incomingResolve=null; if(r) r(blob);
 }
 
 // ---------- Controllo: tap / swipe sul video ----------
@@ -355,6 +503,27 @@ $('#search').oninput = renderDevices;
 $('#btnClose').onclick = ()=> endSession(true);
 $('#vmode').value = currentVMode();
 $('#vmode').onchange = (e)=>{ localStorage.setItem('rr_vmode', e.target.value); applyLatencyHint(); sendVideoMode(); };
+
+// ---- file panel ----
+$('#btnFiles').onclick = ()=>{
+  const fp=$('#filePanel'); fp.classList.toggle('hidden');
+  if(!fp.classList.contains('hidden')){ if(!devPath) fpSend({op:'ls',path:''}); renderPc(); }
+};
+$('#fmClose').onclick = ()=> $('#filePanel').classList.add('hidden');
+$('#devUp').onclick = ()=> fpSend({op:'ls', path:devUpPath});
+$('#pcPick').onclick = async ()=>{
+  try{ pcDirHandle = await window.showDirectoryPicker(); pcStack=[pcDirHandle]; renderPc(); }catch(e){}
+};
+$('#pcSendSel').onclick = async ()=>{
+  const list=[...pcSel.entries()]; let i=0;
+  for(const [name,h] of list){ i++; await pcToDev(h,name,i,list.length); }
+  fpSend({op:'ls',path:devPath}); fmStatus(`inviati ${list.length} file ✓`);
+};
+$('#devGetSel').onclick = async ()=>{
+  const list=[...devSel]; let i=0;
+  for(const full of list){ i++; await devToPc(full, full.split('/').pop(), i, list.length); }
+  fmStatus(`scaricati ${list.length} file ✓`);
+};
 
 loadCfg();
 // espone funzioni per i test automatici headless
