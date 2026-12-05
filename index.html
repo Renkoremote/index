@@ -154,7 +154,7 @@ function subscribeSignals(sessionId, onMsg){
 }
 
 // ---------- Sessione WebRTC ----------
-let pc=null, dc=null, chan=null, current=null;
+let pc=null, dc=null, chan=null, current=null, statsTimer=null;
 function setStatus(s){ $('#sStatus').textContent = s || ''; }
 
 async function startSession(d){
@@ -190,7 +190,7 @@ async function startSession(d){
   };
   pc.oniceconnectionstatechange = () => {
     const s = pc.iceConnectionState;
-    if(s==='connected'||s==='completed'){ connected=true; setStatus('🟢 collegato'); }
+    if(s==='connected'||s==='completed'){ connected=true; if(statsTimer){clearInterval(statsTimer);statsTimer=null;} setStatus('🟢 collegato'); }
     else if(s==='failed') setStatus('ICE fallito (serve TURN?) · R'+addedR);
     else if(s!=='closed') showIce();
   };
@@ -219,9 +219,25 @@ async function startSession(d){
   // comando di controllo (tap/swipe/tasti)
   window._sendCtl = o => { if(dc && dc.readyState==='open') dc.send(JSON.stringify(o)); };
   current._sessionId = sessionId;
+
+  // diagnostica coppie ICE: ogni 3s, finché non connesso, mostra tipo+stato delle coppie
+  statsTimer = setInterval(async () => {
+    if(connected || !pc) return;
+    try{
+      const st = await pc.getStats(); const cand = {}; const pairs = [];
+      st.forEach(r => {
+        if(r.type==='local-candidate'||r.type==='remote-candidate') cand[r.id]=r.candidateType;
+        if(r.type==='candidate-pair') pairs.push(r);
+      });
+      const s = pairs.map(p => (cand[p.localCandidateId]||'?')+'/'+(cand[p.remoteCandidateId]||'?')+':'+p.state)
+        .join('  ') || '(nessuna coppia)';
+      setStatus('PAIRS ' + s);
+    }catch(e){}
+  }, 3000);
 }
 
 async function endSession(notify){
+  if(statsTimer){ clearInterval(statsTimer); statsTimer=null; }
   if(notify && current) { try{ await sendSignal(current._sessionId, current.device_id, 'bye', {}); }catch(e){} }
   if(chan) { try{ sb.removeChannel(chan); }catch(e){} chan=null; }
   if(pc) { try{ pc.close(); }catch(e){} pc=null; }
