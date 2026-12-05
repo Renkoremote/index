@@ -175,9 +175,9 @@ async function startSession(d){
   // buffer dei candidati del dispositivo finché la risposta non è applicata
   let remoteSet=false, iceQueue=[], addedR=0, connected=false;
   const addRemote = c => pc.addIceCandidate(c).then(()=>{ addedR++; showIce(); }).catch(()=>{});
-  let myRelay=0;   // candidati relay (TURN) generati da QUESTO viewer
+  let myRelay=0, devDiag='';   // relay del viewer / ultimo stato del tablet
   function showIce(){ if(connected) return;
-    setStatus(`ICE:${pc?pc.iceConnectionState:'-'} · R${addedR} · rel${myRelay}`); }
+    setStatus(`ICE:${pc?pc.iceConnectionState:'-'} · R${addedR} · rel${myRelay}${devDiag?' · DEV '+devDiag:''}`); }
 
   pc.ontrack = ev => { $('#remote').srcObject = ev.streams[0]; $('#wait').style.display='none'; };
   pc.onicecandidate = ev => {
@@ -200,6 +200,8 @@ async function startSession(d){
       }).catch(e=> setStatus('err answer: '+e.message));
     } else if(row.type==='ice'){
       if(remoteSet) addRemote(row.payload); else iceQueue.push(row.payload);
+    } else if(row.type==='diag'){
+      devDiag = (row.payload && row.payload.m) || ''; showIce();
     } else if(row.type==='bye'){
       setStatus('chiusa dal dispositivo'); setTimeout(()=>endSession(false), 600);
     }
