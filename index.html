@@ -128,9 +128,9 @@ const TURN = {
 // relay esterno su 443 a fianco di Cloudflare. Di default OpenRelay (metered.ca);
 // se hai un tuo account metered, sostituisci urls/username/credential qui sotto.
 const RELAY443 = [
-  { urls: 'turn:openrelay.metered.ca:443',               username: 'openrelayproject', credential: 'openrelayproject' },
-  { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
-  { urls: 'turns:openrelay.metered.ca:443?transport=tcp',username: 'openrelayproject', credential: 'openrelayproject' }
+  { urls: 'turn:global.relay.metered.ca:443',               username: '1153b506f5f95f4e19c07623', credential: 'dJDAUJLMtJ0i1bCa' },
+  { urls: 'turn:global.relay.metered.ca:443?transport=tcp', username: '1153b506f5f95f4e19c07623', credential: 'dJDAUJLMtJ0i1bCa' },
+  { urls: 'turns:global.relay.metered.ca:443?transport=tcp',username: '1153b506f5f95f4e19c07623', credential: 'dJDAUJLMtJ0i1bCa' }
 ];
 
 // STUN + TURN (relay Cloudflare). Segreto in query (?s=) per evitare il preflight CORS.
