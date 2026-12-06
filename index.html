@@ -124,7 +124,8 @@ const ICE = [{ urls: 'stun:stun.l.google.com:19302' }];
 // verificare decine di coppie, molte morte, senza convergere in tempo. Qui teniamo
 // solo due URL: UDP:443 (veloce) e TLS/TCP:443 (passa i firewall ostici, come AnyDesk).
 const RELAY443 = [
-  { urls: 'turn:global.relay.metered.ca:443',                username: '1153b506f5f95f4e19c07623', credential: 'dJDAUJLMtJ0i1bCa' },
+  // Solo TLS/TCP sulla 443 — il trasporto che passa i firewall ostici (come AnyDesk).
+  // Niente UDP: su reti che bloccano il media UDP del relay lascia un candidato morto.
   { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: '1153b506f5f95f4e19c07623', credential: 'dJDAUJLMtJ0i1bCa' }
 ];
 
