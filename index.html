@@ -288,12 +288,12 @@ async function startSession(d){
   $('#sName').textContent = d.name || d.device_id;
   $('#wait').style.display=''; setStatus('connessione…');
 
-  // Il tablet fa da relay (candidati relay). Il viewer resta su "all": così usa il suo
-  // srflx per raggiungere il relay del tablet → coppia relay↔srflx (funziona), evitando
-  // il relay↔relay che Cloudflare non fa passare. Il viewer ha comunque il TURN come
-  // riserva se anche lui fosse dietro un NAT ostico.
+  // Normalmente "all": P2P veloce quando possibile, relay come riserva.
+  // Con ?relay=1 nell'URL forziamo SOLO il relay: una sola coppia relay↔relay da
+  // verificare — test pulito per le reti dove entrambi i lati sono dietro NAT simmetrico.
+  const FORCE_RELAY = /relay=1/.test(location.search + location.hash);
   const iceList = await getIce();
-  pc = new RTCPeerConnection({ iceServers: iceList, iceTransportPolicy: 'all' });
+  pc = new RTCPeerConnection({ iceServers: iceList, iceTransportPolicy: FORCE_RELAY ? 'relay' : 'all' });
   dc = pc.createDataChannel('control');
   dc.onopen = () => sendVideoMode();        // comunica subito la modalità scelta
   dcFiles = pc.createDataChannel('files'); dcFiles.binaryType='arraybuffer'; dcFiles.onmessage = onFilesMessage;
