@@ -117,38 +117,22 @@ const DEF = {
   key: 'sb_publishable_2nTsqQPqA9S-w4bpbI8luw_dmqVh-pg'
 };
 const ICE = [{ urls: 'stun:stun.l.google.com:19302' }];
-const TURN = {
-  url: 'https://renko-turn-api.tdssrlfrusa.workers.dev',
-  secret: 'rnk-turn-7f3a9c2e51'
-};
 
-// Relay TURN sulla porta 443 (TCP/TLS): serve sulle reti chiuse (ristoranti, hotel)
-// che bloccano le porte TURN standard 3478/5349 e lasciano passare solo la 443 —
-// esattamente come fa AnyDesk. Cloudflare NON offre la 443, quindi aggiungiamo un
-// relay esterno su 443 a fianco di Cloudflare. Di default OpenRelay (metered.ca);
-// se hai un tuo account metered, sostituisci urls/username/credential qui sotto.
+// Relay TURN sulla porta 443. Un SOLO provider (metered) per NON moltiplicare i
+// candidati: un PC con più interfacce di rete (Ethernet, Wi-Fi, adattatori virtuali)
+// genera un relay per ogni interfaccia × ogni URL, e con due provider ICE deve
+// verificare decine di coppie, molte morte, senza convergere in tempo. Qui teniamo
+// solo due URL: UDP:443 (veloce) e TLS/TCP:443 (passa i firewall ostici, come AnyDesk).
 const RELAY443 = [
-  { urls: 'turn:global.relay.metered.ca:443',               username: '1153b506f5f95f4e19c07623', credential: 'dJDAUJLMtJ0i1bCa' },
-  { urls: 'turn:global.relay.metered.ca:443?transport=tcp', username: '1153b506f5f95f4e19c07623', credential: 'dJDAUJLMtJ0i1bCa' },
-  { urls: 'turns:global.relay.metered.ca:443?transport=tcp',username: '1153b506f5f95f4e19c07623', credential: 'dJDAUJLMtJ0i1bCa' }
+  { urls: 'turn:global.relay.metered.ca:443',                username: '1153b506f5f95f4e19c07623', credential: 'dJDAUJLMtJ0i1bCa' },
+  { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: '1153b506f5f95f4e19c07623', credential: 'dJDAUJLMtJ0i1bCa' }
 ];
 
-// STUN + TURN (relay Cloudflare). Segreto in query (?s=) per evitare il preflight CORS.
-// Se il Worker non risponde entro 2.5s si resta su STUN, senza bloccare la connessione.
+// STUN (per il srflx) + relay 443 metered. Niente più Cloudflare: evita il raddoppio
+// dei candidati che impediva a ICE di arrivare alla coppia buona prima del timeout.
 async function getIce(){
   const list = ICE.slice();
-  try{
-    const ctl = new AbortController(); const to = setTimeout(()=>ctl.abort(), 2500);
-    const r = await fetch(TURN.url + '?s=' + encodeURIComponent(TURN.secret), { signal: ctl.signal });
-    clearTimeout(to);
-    if(r.ok){
-      const j = await r.json();
-      let ice = j.iceServers;
-      if(ice){ if(!Array.isArray(ice)) ice = [ice];
-        for(const s of ice){ if(s && s.urls) list.push(s); } }
-    }
-  }catch(e){ /* solo STUN */ }
-  for(const s of RELAY443) list.push(s);   // relay 443 sempre presente (reti chiuse)
+  for(const s of RELAY443) list.push(s);
   return list;
 }
 
