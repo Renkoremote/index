@@ -291,13 +291,11 @@ async function startSession(d){
   $('#sName').textContent = d.name || d.device_id;
   $('#wait').style.display=''; setStatus('connessione…');
 
-  // SOLO-RELAY di default: i tablet POS stanno sempre dietro NAT ostico, quindi la via
-  // sicura è passare dal nostro coturn (come fa AnyDesk). Il tablet è già relay-only; con
-  // anche il viewer relay-only la connessione è identica al test che funziona.
-  // ?p2p=1 nell'URL riabilita host/srflx (P2P diretto) per le reti aperte.
-  const ALLOW_P2P = /p2p=1/.test(location.search + location.hash);
+  // "all": host+srflx+relay. La stessa rete si chiude via host, il cross-network via relay.
+  // ?relay=1 forza solo-relay (per test mirati).
+  const FORCE_RELAY = /relay=1/.test(location.search + location.hash);
   const iceList = await getIce();
-  pc = new RTCPeerConnection({ iceServers: iceList, iceTransportPolicy: ALLOW_P2P ? 'all' : 'relay' });
+  pc = new RTCPeerConnection({ iceServers: iceList, iceTransportPolicy: FORCE_RELAY ? 'relay' : 'all' });
   dc = pc.createDataChannel('control');
   dc.onopen = () => sendVideoMode();        // comunica subito la modalità scelta
   dcFiles = pc.createDataChannel('files'); dcFiles.binaryType='arraybuffer'; dcFiles.onmessage = onFilesMessage;
