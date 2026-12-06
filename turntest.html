@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Renko · Test coturn relay</title>
+<style>
+  body{font-family:system-ui,Segoe UI,Roboto,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#15202b}
+  h1{font-size:20px} label{font-size:13px;color:#555;display:block;margin:10px 0 3px}
+  input{width:100%;padding:8px 10px;border:1px solid #ccc;border-radius:8px;font:inherit}
+  button{margin-top:14px;padding:10px 16px;border:none;border-radius:8px;background:#2563eb;color:#fff;font-weight:600;cursor:pointer}
+  #out{margin-top:16px;white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:13px;background:#0d1117;color:#e6edf3;padding:14px;border-radius:10px;min-height:120px}
+  .ok{color:#3fb950;font-weight:700} .bad{color:#ff6b6b;font-weight:700}
+  .row{display:flex;gap:8px} .row>div{flex:1}
+</style>
+</head>
+<body>
+  <h1>Test coturn — relay ↔ relay</h1>
+  <p style="font-size:14px;color:#444">Crea due connessioni WebRTC <b>entrambe forzate solo-relay</b> sul tuo coturn e prova ad aprire un canale dati tra loro. Se si apre, il tuo coturn sa fare il relay↔relay (il caso che serve). Se no, il problema è nel server.</p>
+
+  <label>TURN URL (UDP)</label>
+  <input id="url" value="turn:2.29.61.95:443">
+  <div class="row">
+    <div><label>Utente</label><input id="user" value="renko"></div>
+    <div><label>Password</label><input id="pass" value="R3nkoTurn2026xZ9q"></div>
+  </div>
+  <button id="go">▶ Avvia test</button>
+  <div id="out">Pronto.</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const out=$('out');
+function log(m,cls){ const s=document.createElement('span'); if(cls)s.className=cls; s.textContent=m+"\n"; out.appendChild(s); }
+function clear(){ out.textContent=''; }
+
+$('go').onclick = async () => {
+  clear();
+  const iceServers = [{ urls: $('url').value.trim(), username: $('user').value.trim(), credential: $('pass').value.trim() }];
+  log('ICE server: '+JSON.stringify(iceServers));
+  log('Politica: solo RELAY su entrambi i lati.\n');
+
+  const cfg = { iceServers, iceTransportPolicy: 'relay' };
+  const A = new RTCPeerConnection(cfg);
+  const B = new RTCPeerConnection(cfg);
+
+  let aRelay=0, bRelay=0, done=false;
+  const finish = (ok, why) => {
+    if(done) return; done=true;
+    log('');
+    log(ok ? '✅ coturn FA il relay↔relay. Il server è OK → il problema è nell\'app/signaling.'
+           : '❌ coturn NON chiude il relay↔relay'+(why?' ('+why+')':'')+'. Il problema è nel server.',
+        ok?'ok':'bad');
+    log('Relay candidati: A='+aRelay+'  B='+bRelay);
+    try{A.close();B.close();}catch(e){}
+  };
+
+  A.onicecandidate = e => { if(e.candidate){ if(e.candidate.type==='relay')aRelay++; B.addIceCandidate(e.candidate).catch(()=>{}); } };
+  B.onicecandidate = e => { if(e.candidate){ if(e.candidate.type==='relay')bRelay++; A.addIceCandidate(e.candidate).catch(()=>{}); } };
+
+  A.oniceconnectionstatechange = () => { log('A ICE: '+A.iceConnectionState); if(A.iceConnectionState==='failed') finish(false,'ICE A failed'); };
+  B.oniceconnectionstatechange = () => { log('B ICE: '+B.iceConnectionState); };
+
+  const dc = A.createDataChannel('t');
+  dc.onopen = () => { dc.send('ping'); };
+  B.ondatachannel = ev => { ev.channel.onmessage = m => { if(m.data==='ping') finish(true); }; };
+
+  try{
+    const offer = await A.createOffer(); await A.setLocalDescription(offer); await B.setRemoteDescription(offer);
+    const answer = await B.createAnswer(); await B.setLocalDescription(answer); await A.setRemoteDescription(answer);
+  }catch(e){ finish(false,'SDP: '+e.message); return; }
+
+  setTimeout(()=>{ if(!done){ if(aRelay===0||bRelay===0) finish(false,'nessun candidato relay gathered — credenziali o porta 443 non raggiungibile'); else finish(false,'timeout: i due relay non si parlano (hairpin)'); } }, 12000);
+};
+</script>
+</body>
+</html>
