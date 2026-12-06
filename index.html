@@ -124,9 +124,11 @@ const ICE = [{ urls: 'stun:stun.l.google.com:19302' }];
 // verificare decine di coppie, molte morte, senza convergere in tempo. Qui teniamo
 // solo due URL: UDP:443 (veloce) e TLS/TCP:443 (passa i firewall ostici, come AnyDesk).
 const RELAY443 = [
-  // Solo TLS/TCP sulla 443 — il trasporto che passa i firewall ostici (come AnyDesk).
-  // Niente UDP: su reti che bloccano il media UDP del relay lascia un candidato morto.
-  { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: '1153b506f5f95f4e19c07623', credential: 'dJDAUJLMtJ0i1bCa' }
+  // Relay coturn PROPRIO su VPS (Hetzner) in ascolto sulla 443, UDP + TCP.
+  // Fa hairpinning (relay↔relay) e inoltra il traffico in modo affidabile — ciò che
+  // metered non riusciva a fare sulla rete chiusa del ristorante.
+  { urls: 'turn:2.29.61.95:443',               username: 'renko', credential: 'R3nkoTurn2026xZ9q' },
+  { urls: 'turn:2.29.61.95:443?transport=tcp', username: 'renko', credential: 'R3nkoTurn2026xZ9q' }
 ];
 
 // STUN (per il srflx) + relay 443 metered. Niente più Cloudflare: evita il raddoppio
