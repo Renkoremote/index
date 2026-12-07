@@ -70,20 +70,31 @@
     <button data-k="recents">▣ Recenti</button>
   </div>
 
-  <!-- pannello file -->
+  <!-- pannello file (due colonne: PC | Tablet) -->
   <div id="filePanel" class="hidden">
     <div class="fp-head">
-      <span>File del dispositivo</span>
+      <span>Trasferimento file</span>
       <button class="ghost" id="fpClose">✕ Chiudi</button>
     </div>
-    <div class="fp-bar">
-      <button class="ghost" id="fpUp">⬆ Su</button>
-      <span class="fp-title" id="fpPath">/</span>
-      <label class="btn" style="padding:6px 10px;font-size:13px;cursor:pointer">⬆ Carica
-        <input type="file" id="fpUpload" style="display:none">
-      </label>
+    <div class="fp-body">
+      <div class="fp-col">
+        <div class="fp-bar">
+          <span class="fp-title">💻 PC</span>
+          <button class="ghost" id="pcOpen">Apri cartella…</button>
+          <button class="ghost" id="pcUp" title="Su">⬆</button>
+        </div>
+        <div class="fp-path" id="pcPath">—</div>
+        <div class="fp-list" id="pcList"><div class="empty">Apri una cartella del PC (es. Desktop)</div></div>
+      </div>
+      <div class="fp-col">
+        <div class="fp-bar">
+          <span class="fp-title">📱 Tablet</span>
+          <button class="ghost" id="devUp" title="Su">⬆</button>
+        </div>
+        <div class="fp-path" id="devPath">/</div>
+        <div class="fp-list" id="devList"></div>
+      </div>
     </div>
-    <div class="fp-list" id="fpList"></div>
     <div class="fp-status" id="fpStatus"></div>
   </div>
 </div>
@@ -321,56 +332,91 @@ function endSession(){
 }
 
 // =======================================================
-//                 TRASFERIMENTO FILE
+//          TRASFERIMENTO FILE (due colonne: PC | Tablet)
 // =======================================================
-let fpPath='', dl=null;  // dl: download in corso {name, parts:[]}
 const b64ToBytes = b => { const s=atob(b), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i); return u; };
-const bytesToB64 = u => { let s=''; for(let i=0;i<u.length;i++) s+=String.fromCharCode(u[i]); return btoa(s); };
+const bytesToB64 = u => { let s=''; const CH=0x8000; for(let i=0;i<u.length;i+=CH) s+=String.fromCharCode.apply(null,u.subarray(i,i+CH)); return btoa(s); };
 function fpStatus(s){ $('#fpStatus').textContent=s; }
 
-$('#btnFiles').onclick = () => { $('#filePanel').classList.toggle('hidden'); if(!$('#filePanel').classList.contains('hidden')){ sendCtl({t:'f.ls',path:fpPath}); fpStatus('caricamento…'); } };
-$('#fpClose').onclick = closeFiles;
+$('#btnFiles').onclick = () => {
+  const p=$('#filePanel'); p.classList.toggle('hidden');
+  if(!p.classList.contains('hidden')){ sendCtl({t:'f.ls',path:devPath}); fpStatus('caricamento tablet…'); }
+};
+$('#fpClose').onclick = () => $('#filePanel').classList.add('hidden');
 function closeFiles(){ $('#filePanel').classList.add('hidden'); }
-$('#fpUp').onclick = () => { if(fpUpPath!=null) { sendCtl({t:'f.ls',path:fpUpPath}); } };
 
-let fpUpPath=null;
+// ---------- lato TABLET (relay) ----------
+let devPath='', devUp=null, dl=null;   // dl = download in corso
+$('#devUp').onclick = () => { if(devUp!=null) sendCtl({t:'f.ls',path:devUp}); };
 function onFileMsg(o){
   switch(o.t){
-    case 'f.ls_res': fpPath=o.path; fpUpPath=o.up; $('#fpPath').textContent=o.path; renderFiles(o.entries||[]); fpStatus(''); break;
+    case 'f.ls_res': devPath=o.path; devUp=o.up; $('#devPath').textContent=o.path; renderDev(o.entries||[]); fpStatus(''); break;
     case 'f.err': fpStatus('⚠ '+o.msg); break;
     case 'f.get_begin': dl={ name:o.name, size:o.size, parts:[], got:0 }; fpStatus('scarico '+o.name+'…'); break;
     case 'f.chunk': if(dl){ const b=b64ToBytes(o.d); dl.parts.push(b); dl.got+=b.length; fpStatus('scarico '+dl.name+' '+human(dl.got)+'/'+human(dl.size)); } break;
-    case 'f.get_end': if(dl){ saveBlob(dl.name, dl.parts); fpStatus('✓ '+dl.name+' scaricato'); dl=null; } break;
-    case 'f.put_ok': fpStatus('✓ caricato'); sendCtl({t:'f.ls',path:fpPath}); break;
+    case 'f.get_end': if(dl){ deliverDownload(dl.name, dl.parts); dl=null; } break;
+    case 'f.put_ok': fpStatus('✓ caricato sul tablet'); sendCtl({t:'f.ls',path:devPath}); break;
   }
 }
-function renderFiles(entries){
+function renderDev(entries){
   let html='';
   for(const e of entries){
-    if(e.d) html += `<div class="frow" data-dir="${esc(fpPath.replace(/\/$/,''))}/${esc(e.n)}"><span class="ic">📁</span><span class="nm">${esc(e.n)}</span></div>`;
-    else html += `<div class="frow"><span class="ic">📄</span><span class="nm">${esc(e.n)}</span><span class="sz">${human(e.s)}</span><button class="act" data-get="${esc(fpPath.replace(/\/$/,''))}/${esc(e.n)}">Scarica</button></div>`;
+    const full = devPath.replace(/\/$/,'')+'/'+e.n;
+    if(e.d) html += `<div class="frow" data-dir="${esc(full)}"><span class="ic">📁</span><span class="nm">${esc(e.n)}</span></div>`;
+    else html += `<div class="frow"><span class="ic">📄</span><span class="nm">${esc(e.n)}</span><span class="sz">${human(e.s)}</span><button class="act" data-get="${esc(full)}" data-nm="${esc(e.n)}">← PC</button></div>`;
   }
-  const list=$('#fpList'); list.innerHTML = html || '<div class="empty">Cartella vuota</div>';
+  const list=$('#devList'); list.innerHTML = html || '<div class="empty">Cartella vuota</div>';
   list.querySelectorAll('.frow[data-dir]').forEach(r => r.onclick = () => sendCtl({t:'f.ls',path:r.dataset.dir}));
-  list.querySelectorAll('.act[data-get]').forEach(b => b.onclick = () => { dl=null; sendCtl({t:'f.get',path:b.dataset.get}); });
+  list.querySelectorAll('.act[data-get]').forEach(b => b.onclick = () => { dl=null; dlName=b.dataset.nm; sendCtl({t:'f.get',path:b.dataset.get}); });
 }
-function saveBlob(name, parts){
-  const blob = new Blob(parts); const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
-}
-$('#fpUpload').onchange = async e => {
-  const f = e.target.files[0]; if(!f) return;
-  fpStatus('carico '+f.name+'…');
-  sendCtl({t:'f.put_begin', path:fpPath, name:f.name});
-  const buf = new Uint8Array(await f.arrayBuffer());
-  const CH = 48*1024;
-  for(let i=0;i<buf.length;i+=CH){
-    sendCtl({t:'f.chunk', d:bytesToB64(buf.subarray(i,i+CH))});
-    if(ws.bufferedAmount > 4_000_000) await new Promise(r=>setTimeout(r,20));
+let dlName='';
+async function deliverDownload(name, parts){
+  if(pcDir){ // scrivi nella cartella PC aperta
+    try{ const fh=await pcDir.getFileHandle(name,{create:true}); const w=await fh.createWritable(); await w.write(new Blob(parts)); await w.close();
+      fpStatus('✓ '+name+' copiato sul PC'); renderPc(); }
+    catch(e){ fpStatus('errore scrittura PC: '+e.message); }
+  } else { // nessuna cartella aperta → download del browser
+    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(parts)); a.download=name; a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),4000); fpStatus('✓ '+name+' scaricato');
   }
-  sendCtl({t:'f.put_end'});
-  e.target.value='';
+}
+
+// ---------- lato PC (File System Access API) ----------
+let pcDir=null, pcStack=[];
+$('#pcOpen').onclick = async () => {
+  if(!window.showDirectoryPicker){ fpStatus('Il browser non supporta l\'apertura cartelle (usa Chrome/Edge)'); return; }
+  try{ pcDir = await window.showDirectoryPicker(); pcStack=[]; renderPc(); }
+  catch(e){ /* annullato */ }
 };
+$('#pcUp').onclick = () => { if(pcStack.length){ pcDir = pcStack.pop(); renderPc(); } };
+async function renderPc(){
+  if(!pcDir){ $('#pcList').innerHTML='<div class="empty">Apri una cartella del PC (es. Desktop)</div>'; $('#pcPath').textContent='—'; return; }
+  $('#pcPath').textContent = pcDir.name;
+  const dirs=[], files=[];
+  try{ for await (const [n,h] of pcDir.entries()){ (h.kind==='directory'?dirs:files).push([n,h]); } }
+  catch(e){ $('#pcList').innerHTML='<div class="empty">Errore lettura cartella</div>'; return; }
+  dirs.sort((a,b)=>a[0].localeCompare(b[0])); files.sort((a,b)=>a[0].localeCompare(b[0]));
+  let html='';
+  for(const [n] of dirs) html += `<div class="frow" data-pcdir="${esc(n)}"><span class="ic">📁</span><span class="nm">${esc(n)}</span></div>`;
+  for(const [n] of files) html += `<div class="frow"><span class="ic">📄</span><span class="nm">${esc(n)}</span><button class="act" data-pcput="${esc(n)}">→ Tablet</button></div>`;
+  const list=$('#pcList'); list.innerHTML = html || '<div class="empty">Cartella vuota</div>';
+  list.querySelectorAll('.frow[data-pcdir]').forEach(r => r.onclick = async () => { pcStack.push(pcDir); pcDir = await pcDir.getDirectoryHandle(r.dataset.pcdir); renderPc(); });
+  list.querySelectorAll('.act[data-pcput]').forEach(b => b.onclick = () => pcToDev(b.dataset.pcput));
+}
+async function pcToDev(name){
+  if(!devPath){ fpStatus('apri prima una cartella sul tablet'); return; }
+  try{
+    const fh = await pcDir.getFileHandle(name); const file = await fh.getFile();
+    fpStatus('invio '+name+' al tablet…');
+    sendCtl({t:'f.put_begin', path:devPath, name});
+    const buf = new Uint8Array(await file.arrayBuffer()); const CH=48*1024;
+    for(let i=0;i<buf.length;i+=CH){
+      sendCtl({t:'f.chunk', d:bytesToB64(buf.subarray(i,i+CH))});
+      if(ws.bufferedAmount>4_000_000) await new Promise(r=>setTimeout(r,20));
+    }
+    sendCtl({t:'f.put_end'});
+  }catch(e){ fpStatus('errore invio: '+e.message); }
+}
 
 // init
 boot();
