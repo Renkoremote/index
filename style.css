@@ -102,3 +102,26 @@ label{font-size:12px;color:var(--dim);display:block;margin:10px 0 4px}
 .fp-list .empty{color:#6e7b8a;padding:20px;font-size:13px}
 .fp-status{padding:10px 16px;border-top:1px solid #222b36;font-size:13px;color:#9aa7b4;min-height:20px}
 @media(max-width:600px){ h1{font-size:18px} .fp-body{flex-direction:column} }
+
+/* ===== rifiniture grafiche v3 ===== */
+#home{animation:fade .25s ease}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#brand .logo{box-shadow:0 6px 18px rgba(37,99,235,.35)}
+.btn,.ghost,.iconbtn{transition:transform .08s ease,background .12s,box-shadow .12s}
+.btn:active,.ghost:active{transform:translateY(1px)}
+.btn{box-shadow:0 2px 8px rgba(37,99,235,.25)}
+#loginCard input{margin-bottom:2px}
+.dot.on{animation:pulse 2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(22,163,74,.35)}70%{box-shadow:0 0 0 6px rgba(22,163,74,0)}100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}}
+.dev{position:relative;overflow:hidden}
+.dev:hover{border-color:var(--accent)}
+.grp{margin-top:18px}
+#bar{box-shadow:0 2px 12px rgba(0,0,0,.25);z-index:5}
+#bar .ghost{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.25)}
+#bar .ghost:hover{background:rgba(255,255,255,.25)}
+#stage{background:radial-gradient(circle at 50% 40%, #11161d, #000)}
+#remote{border-radius:6px;box-shadow:0 8px 40px rgba(0,0,0,.6)}
+#btnLogout{font-size:16px}
+.listhead{gap:8px}
+.frow .act{cursor:pointer}
+.frow:hover .ic{transform:scale(1.1)}

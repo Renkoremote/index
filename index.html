@@ -15,9 +15,14 @@
     <div><h1>Renko Remote</h1><p class="sub">Controllo remoto della flotta POS</p></div>
   </div>
 
+  <!-- LOGIN -->
   <div class="card" id="loginCard">
+    <div class="modal-title" style="margin-bottom:14px">Accedi</div>
     <label>Email</label>
     <input id="email" type="email" placeholder="tua@email.it" autocomplete="username">
+    <label>Password</label>
+    <input id="password" type="password" placeholder="••••••••" autocomplete="current-password">
+    <div id="loginErr" class="muted" style="color:var(--danger);min-height:16px;margin-top:8px"></div>
     <details>
       <summary>Impostazioni connessione</summary>
       <label>Supabase URL</label><input id="sbUrl">
@@ -25,15 +30,17 @@
       <label>Relay URL (wss://…)</label><input id="relayUrl">
       <label>Relay key</label><input id="relayKey">
     </details>
-    <div class="row" style="margin-top:14px">
+    <div class="row" style="margin-top:16px">
       <button class="btn grow" id="btnLogin">Entra</button>
     </div>
   </div>
 
+  <!-- LISTA -->
   <div class="card hidden" id="listCard">
     <div class="listhead">
-      <input class="grow" id="search" placeholder="Cerca dispositivo…">
+      <input class="grow" id="search" placeholder="🔍  Cerca dispositivo…">
       <button class="ghost" id="btnRefresh" title="Aggiorna">⟳</button>
+      <button class="ghost" id="btnLogout" title="Esci">⎋</button>
     </div>
     <div class="devlist" id="devlist"></div>
     <div class="empty hidden" id="emptyMsg">Nessun dispositivo.</div>
@@ -50,6 +57,7 @@
       <option value="balanced" selected>Equilibrata</option>
       <option value="quality">Qualità</option>
     </select>
+    <button class="ghost" id="btnFiles" title="File">📁 File</button>
     <button class="ghost" id="btnDisc">✕ Disconnetti</button>
   </div>
   <div id="stage">
@@ -60,6 +68,23 @@
     <button data-k="back">◀ Indietro</button>
     <button data-k="home">⬤ Home</button>
     <button data-k="recents">▣ Recenti</button>
+  </div>
+
+  <!-- pannello file -->
+  <div id="filePanel" class="hidden">
+    <div class="fp-head">
+      <span>File del dispositivo</span>
+      <button class="ghost" id="fpClose">✕ Chiudi</button>
+    </div>
+    <div class="fp-bar">
+      <button class="ghost" id="fpUp">⬆ Su</button>
+      <span class="fp-title" id="fpPath">/</span>
+      <label class="btn" style="padding:6px 10px;font-size:13px;cursor:pointer">⬆ Carica
+        <input type="file" id="fpUpload" style="display:none">
+      </label>
+    </div>
+    <div class="fp-list" id="fpList"></div>
+    <div class="fp-status" id="fpStatus"></div>
   </div>
 </div>
 
@@ -77,23 +102,23 @@
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const human = b => { b=+b||0; const u=['B','KB','MB','GB']; let i=0; while(b>=1024&&i<3){b/=1024;i++;} return b.toFixed(i?1:0)+' '+u[i]; };
 
-// ---- configurazione di default (modificabile dalla pagina) ----
 const DEF = {
   url: 'https://obifzajmyjkikdicexry.supabase.co',
   key: 'sb_publishable_2nTsqQPqA9S-w4bpbI8luw_dmqVh-pg',
   relayUrl: 'wss://renkoremote.duckdns.org',
   relayKey: 'rnk-relay-9fK3x7Qw2p'
 };
-
 let sb = null, current = null, DEBUG = /debug/.test(location.search + location.hash);
 
+function cfg(k, def){ return localStorage.getItem(k) || def; }
 function loadCfg(){
-  $('#sbUrl').value   = localStorage.getItem('rr_url')   || DEF.url;
-  $('#sbKey').value   = localStorage.getItem('rr_key')   || DEF.key;
-  $('#relayUrl').value= localStorage.getItem('rr_relay') || DEF.relayUrl;
-  $('#relayKey').value= localStorage.getItem('rr_rkey')  || DEF.relayKey;
-  $('#email').value   = localStorage.getItem('rr_email') || '';
+  $('#sbUrl').value   = cfg('rr_url', DEF.url);
+  $('#sbKey').value   = cfg('rr_key', DEF.key);
+  $('#relayUrl').value= cfg('rr_relay', DEF.relayUrl);
+  $('#relayKey').value= cfg('rr_rkey', DEF.relayKey);
+  $('#email').value   = cfg('rr_email', '');
 }
 function saveCfg(){
   localStorage.setItem('rr_url',   $('#sbUrl').value.trim());
@@ -102,26 +127,41 @@ function saveCfg(){
   localStorage.setItem('rr_rkey',  $('#relayKey').value.trim());
   localStorage.setItem('rr_email', $('#email').value.trim().toLowerCase());
 }
+function makeClient(){ return supabase.createClient($('#sbUrl').value.trim(), $('#sbKey').value.trim(), { auth:{ persistSession:true, autoRefreshToken:true } }); }
+
+// ---------- autenticazione (Supabase Auth) ----------
+async function boot(){
+  loadCfg();
+  // attende il caricamento (defer) di supabase
+  for(let i=0;i<50 && !window.supabase;i++) await new Promise(r=>setTimeout(r,60));
+  if(!window.supabase){ $('#loginErr').textContent='Impossibile caricare Supabase (rete?).'; return; }
+  sb = makeClient();
+  const { data } = await sb.auth.getSession();
+  if(data && data.session) showList(); else showLogin();
+}
+function showLogin(){ $('#loginCard').classList.remove('hidden'); $('#listCard').classList.add('hidden'); }
+function showList(){ $('#loginCard').classList.add('hidden'); $('#listCard').classList.remove('hidden'); loadDevices(); }
 
 $('#btnLogin').onclick = async () => {
   saveCfg();
-  const url = $('#sbUrl').value.trim(), key = $('#sbKey').value.trim();
-  if(!$('#email').value.trim()){ alert('Inserisci la email'); return; }
-  sb = supabase.createClient(url, key);
-  $('#loginCard').classList.add('hidden');
-  $('#listCard').classList.remove('hidden');
-  loadDevices();
+  sb = makeClient();
+  const email = $('#email').value.trim(), password = $('#password').value;
+  if(!email || !password){ $('#loginErr').textContent = 'Inserisci email e password.'; return; }
+  $('#loginErr').textContent = 'Accesso…';
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  if(error){ $('#loginErr').textContent = 'Accesso fallito: ' + error.message; return; }
+  $('#loginErr').textContent = '';
+  showList();
 };
+$('#btnLogout').onclick = async () => { try{ await sb.auth.signOut(); }catch(e){} showLogin(); };
 
-// ---------- lista dispositivi (da Supabase) ----------
+// ---------- lista dispositivi ----------
 function isOnline(d){ return d.last_seen && (Date.now() - new Date(d.last_seen).getTime() < 90000); }
 let allDevices = [];
-
 async function loadDevices(){
   const { data, error } = await sb.from('devices').select('*').order('name');
   if(error){ $('#devlist').innerHTML = '<div class="empty">Errore: '+esc(error.message)+'</div>'; return; }
-  allDevices = data || [];
-  renderDevices();
+  allDevices = data || []; renderDevices();
 }
 function renderDevices(){
   const q = $('#search').value.trim().toLowerCase();
@@ -133,10 +173,11 @@ function renderDevices(){
   for(const g of Object.keys(groups).sort()){
     html += `<div class="grp">${esc(g)}<span class="grp-n">${groups[g].length}</span></div>`;
     for(const d of groups[g]){
+      const on = isOnline(d);
       html += `<div class="dev" data-id="${esc(d.device_id)}">
-        <span class="dot ${isOnline(d)?'on':''}"></span>
+        <span class="dot ${on?'on':''}"></span>
         <div class="dev-main"><div class="nm">${esc(d.name||d.device_id)}</div>
-          <div class="meta">${isOnline(d)?'online':'offline'} · ${esc(d.device_id)}</div></div>
+          <div class="meta">${on?'online':'offline'} · ${esc(d.device_id)}</div></div>
         <div class="dev-actions">
           <button class="iconbtn gr" title="Gruppo">📁</button>
           <button class="iconbtn del" title="Elimina">🗑</button>
@@ -154,23 +195,22 @@ function renderDevices(){
 $('#search').oninput = renderDevices;
 $('#btnRefresh').onclick = loadDevices;
 
-// ---------- modale gruppi / elimina ----------
+// ---------- modali gruppi / elimina ----------
 function openModal(title, bodyHtml, onOk){
   $('#mTitle').textContent = title; $('#mBody').innerHTML = bodyHtml;
   $('#modal').classList.remove('hidden');
   $('#mOk').onclick = async () => { await onOk(); };
   $('#mCancel').onclick = () => $('#modal').classList.add('hidden');
 }
-function closeModal(){ $('#modal').classList.add('hidden'); }
+const closeModal = () => $('#modal').classList.add('hidden');
 function openGroup(d){
   const groups = [...new Set(allDevices.map(x=>x.group_name).filter(Boolean))];
   openModal('Gruppo di ' + (d.name||d.device_id),
     `<label>Nome gruppo (vuoto = nessuno)</label>
      <input id="mGroup" list="glist" value="${esc(d.group_name||'')}">
      <datalist id="glist">${groups.map(g=>`<option value="${esc(g)}">`).join('')}</datalist>`,
-    async () => { const g = ($('#mGroup').value||'').trim();
-      await sb.from('devices').update({ group_name: g||null }).eq('device_id', d.device_id);
-      closeModal(); loadDevices(); });
+    async () => { const g=($('#mGroup').value||'').trim();
+      await sb.from('devices').update({ group_name: g||null }).eq('device_id', d.device_id); closeModal(); loadDevices(); });
 }
 function openDelete(d){
   openModal('Elimina dispositivo',
@@ -182,134 +222,160 @@ function openDelete(d){
 // =======================================================
 //                 SESSIONE  (WSS + WebCodecs)
 // =======================================================
-let ws = null, decoder = null, cfgDone = false, canvas, ctx, frames = 0;
-function setStatus(s){ $('#status').textContent = s; }
+let ws=null, decoder=null, cfgDone=false, configuring=false, startedKey=false, ts=0, canvas, ctx, frames=0;
+const setStatus = s => $('#status').textContent = s;
 
 function startSession(d){
   current = d;
   $('#home').classList.add('hidden'); $('#session').classList.remove('hidden');
   $('#sName').textContent = d.name || d.device_id;
-  $('#wait').style.display = ''; setStatus('connessione…');
-  canvas = $('#remote'); ctx = canvas.getContext('2d');
-  frames = 0; cfgDone = false; configuring = false; startedKey = false; ts = 0;
+  $('#wait').style.display=''; setStatus('connessione…');
+  canvas = $('#remote'); ctx = canvas.getContext('2d'); bindCanvas();
+  frames=0; cfgDone=false; configuring=false; startedKey=false; ts=0;
+  closeFiles();
 
   if(!('VideoDecoder' in window)){ setStatus('Browser senza WebCodecs — usa Chrome/Edge aggiornato'); return; }
-  setupDecoder();
+  decoder = new VideoDecoder({ output: f=>{ drawFrame(f); f.close(); }, error: e=>{ if(DEBUG) setStatus('decoder: '+e.message); } });
 
-  const base = (localStorage.getItem('rr_relay')||DEF.relayUrl).replace(/\/+$/,'');
-  const key  = localStorage.getItem('rr_rkey')||DEF.relayKey;
-  const url  = `${base}/?role=viewer&id=${encodeURIComponent(d.device_id)}&key=${encodeURIComponent(key)}`;
-  ws = new WebSocket(url); ws.binaryType = 'arraybuffer';
-
-  ws.onopen = () => { setStatus('in attesa del tablet…'); sendCtl({ t:'kf' }); sendVMode(); };
+  const base = cfg('rr_relay', DEF.relayUrl).replace(/\/+$/,'');
+  const key  = cfg('rr_rkey', DEF.relayKey);
+  ws = new WebSocket(`${base}/?role=viewer&id=${encodeURIComponent(d.device_id)}&key=${encodeURIComponent(key)}`);
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => { setStatus('in attesa del tablet…'); sendCtl({t:'kf'}); sendVMode(); };
   ws.onclose = () => { if(current) setStatus('connessione chiusa'); };
   ws.onerror = () => setStatus('errore di rete');
   ws.onmessage = ev => {
-    if(typeof ev.data === 'string'){ onMeta(JSON.parse(ev.data)); return; }
+    if(typeof ev.data === 'string'){ const o=JSON.parse(ev.data); if((o.t||'').startsWith('f.')) onFileMsg(o); else onMeta(o); return; }
     onVideo(new Uint8Array(ev.data));
   };
 }
-
 function onMeta(m){
-  if(m.t==='meta'){ if(m.w && m.h){ canvas.width=m.w; canvas.height=m.h; } }
+  if(m.t==='meta'){ if(m.w&&m.h){ canvas.width=m.w; canvas.height=m.h; } }
   else if(m.t==='offline'){ setStatus('🔴 tablet offline'); }
-  else if(m.t==='stop'){ /* l'altro viewer ha preso il controllo */ }
+  else if(m.t==='encerr'){ setStatus('errore cattura: '+(m.m||'')); }
 }
 
-// ---- WebCodecs H264 ----
-function setupDecoder(){
-  decoder = new VideoDecoder({
-    output: frame => { drawFrame(frame); frame.close(); },
-    error: e => { if(DEBUG) setStatus('decoder: '+e.message); }
-  });
-}
+// ---- video ----
 function drawFrame(frame){
   frames++;
-  if(canvas.width !== frame.displayWidth)  canvas.width  = frame.displayWidth;
-  if(canvas.height !== frame.displayHeight) canvas.height = frame.displayHeight;
-  ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
-  if(frames===1){ $('#wait').style.display='none'; setStatus(DEBUG?('🟢 '+frames+' frame'):'🟢 Collegato'); }
-  else if(DEBUG && frames%30===0) setStatus('🟢 '+frames+' frame');
+  if(canvas.width!==frame.displayWidth) canvas.width=frame.displayWidth;
+  if(canvas.height!==frame.displayHeight) canvas.height=frame.displayHeight;
+  ctx.drawImage(frame,0,0,canvas.width,canvas.height);
+  if(frames===1){ $('#wait').style.display='none'; setStatus(DEBUG?('🟢 '+frames):'🟢 Collegato'); }
+  else if(DEBUG && frames%30===0) setStatus('🟢 '+frames);
 }
-
-// Scansiona i NAL (Annex-B) per tipo: 7=SPS, 8=PPS, 5=IDR(key), 1=non-IDR(delta)
 function scanNals(buf){
-  let hasSPS=false, hasIDR=false, sps=null;
-  for(let i=0; i+4<buf.length; i++){
-    if(buf[i]===0 && buf[i+1]===0 && ((buf[i+2]===1) || (buf[i+2]===0 && buf[i+3]===1))){
-      const start = (buf[i+2]===1) ? i+3 : i+4;
-      const type = buf[start] & 0x1f;
-      if(type===7){ hasSPS=true; sps = buf.subarray(start, start+4); }
-      if(type===5){ hasIDR=true; }
+  let sps=null, idr=false;
+  for(let i=0;i+4<buf.length;i++){
+    if(buf[i]===0&&buf[i+1]===0&&((buf[i+2]===1)||(buf[i+2]===0&&buf[i+3]===1))){
+      const s=(buf[i+2]===1)?i+3:i+4, t=buf[s]&0x1f;
+      if(t===7) sps=buf.subarray(s,s+4);
+      if(t===5) idr=true;
     }
   }
-  return { key: hasSPS||hasIDR, sps };
+  return { key: !!sps||idr, sps };
 }
-let ts = 0, configuring = false, startedKey = false;
 async function ensureConfig(sps){
-  if(cfgDone || configuring) return;
-  configuring = true;
-  let codec = codecFromSps(sps);
-  let sup = await VideoDecoder.isConfigSupported({ codec, optimizeForLatency:true }).catch(()=>({supported:false}));
-  if(!sup.supported){ codec = 'avc1.42E01E'; sup = await VideoDecoder.isConfigSupported({ codec, optimizeForLatency:true }).catch(()=>({supported:false})); }
-  if(!sup.supported){ setStatus('codec H264 non supportato dal browser'); configuring=false; return; }
-  try { decoder.configure(sup.config || { codec, optimizeForLatency:true }); cfgDone = true; startedKey = false; sendCtl({ t:'kf' }); }
+  if(cfgDone||configuring) return; configuring=true;
+  const h=n=>n.toString(16).padStart(2,'0');
+  let codec='avc1.'+h(sps[1])+h(sps[2])+h(sps[3]);
+  let sup=await VideoDecoder.isConfigSupported({codec,optimizeForLatency:true}).catch(()=>({supported:false}));
+  if(!sup.supported){ codec='avc1.42E01E'; sup=await VideoDecoder.isConfigSupported({codec,optimizeForLatency:true}).catch(()=>({supported:false})); }
+  if(!sup.supported){ setStatus('codec H264 non supportato'); configuring=false; return; }
+  try{ decoder.configure(sup.config||{codec,optimizeForLatency:true}); cfgDone=true; startedKey=false; sendCtl({t:'kf'}); }
   catch(e){ setStatus('decoder: '+e.message); }
-  configuring = false;
+  configuring=false;
 }
 function onVideo(buf){
-  const info = scanNals(buf);
-  if(!cfgDone){ if(info.sps) ensureConfig(info.sps); else sendCtl({ t:'kf' }); return; }
-  if(!startedKey){ if(!info.key){ sendCtl({ t:'kf' }); return; } startedKey = true; }   // parti sempre da un keyframe
-  if(decoder.state !== 'configured') return;
-  try { decoder.decode(new EncodedVideoChunk({ type: info.key?'key':'delta', timestamp: ts++, data: buf })); }
+  const info=scanNals(buf);
+  if(!cfgDone){ if(info.sps) ensureConfig(info.sps); else sendCtl({t:'kf'}); return; }
+  if(!startedKey){ if(!info.key){ sendCtl({t:'kf'}); return; } startedKey=true; }
+  if(decoder.state!=='configured') return;
+  try{ decoder.decode(new EncodedVideoChunk({type:info.key?'key':'delta', timestamp:ts++, data:buf})); }
   catch(e){ if(DEBUG) setStatus('decode: '+e.message); }
 }
-// Costruisce la stringa codec 'avc1.PPCCLL' dai primi byte dell'SPS
-function codecFromSps(sps){
-  const p = sps[1], c = sps[2], l = sps[3];
-  const h = n => n.toString(16).padStart(2,'0');
-  return 'avc1.' + h(p) + h(c) + h(l);
-}
 
-// ---------- controllo (canvas → device) ----------
-function sendCtl(o){ if(ws && ws.readyState===1) ws.send(JSON.stringify(o)); }
-function relPos(ev){ const r=canvas.getBoundingClientRect(); return { x:(ev.clientX-r.left)/r.width, y:(ev.clientY-r.top)/r.height }; }
+// ---- controllo ----
+function sendCtl(o){ if(ws&&ws.readyState===1) ws.send(JSON.stringify(o)); }
+function relPos(ev){ const r=canvas.getBoundingClientRect(); return {x:(ev.clientX-r.left)/r.width, y:(ev.clientY-r.top)/r.height}; }
 let down=null, downT=0, moved=false;
 function bindCanvas(){
-  canvas.onpointerdown = e => { down = relPos(e); downT = Date.now(); moved=false; canvas.setPointerCapture(e.pointerId); };
+  canvas.onpointerdown = e => { down=relPos(e); downT=Date.now(); moved=false; try{canvas.setPointerCapture(e.pointerId);}catch(_){} };
   canvas.onpointermove = e => { if(down){ const p=relPos(e); if(Math.hypot(p.x-down.x,p.y-down.y)>0.01) moved=true; } };
-  canvas.onpointerup   = e => {
-    if(!down) return; const p=relPos(e); const dt=Date.now()-downT;
-    if(moved) sendCtl({ t:'swipe', x1:down.x, y1:down.y, x2:p.x, y2:p.y, ms:Math.min(dt,800) });
-    else if(dt>500) sendCtl({ t:'longpress', x:p.x, y:p.y });
-    else sendCtl({ t:'tap', x:p.x, y:p.y });
-    down=null;
-  };
-  canvas.oncontextmenu = e => { e.preventDefault(); const p=relPos(e); sendCtl({ t:'longpress', x:p.x, y:p.y }); };
+  canvas.onpointerup   = e => { if(!down) return; const p=relPos(e), dt=Date.now()-downT;
+    if(moved) sendCtl({t:'swipe',x1:down.x,y1:down.y,x2:p.x,y2:p.y,ms:Math.min(dt,800)});
+    else if(dt>500) sendCtl({t:'longpress',x:p.x,y:p.y});
+    else sendCtl({t:'tap',x:p.x,y:p.y}); down=null; };
+  canvas.oncontextmenu = e => { e.preventDefault(); const p=relPos(e); sendCtl({t:'longpress',x:p.x,y:p.y}); };
 }
-
-document.querySelectorAll('#keys button').forEach(b => b.onclick = () => sendCtl({ t:b.dataset.k }));
+document.querySelectorAll('#keys button').forEach(b => b.onclick = () => sendCtl({t:b.dataset.k}));
 $('#vmode').onchange = sendVMode;
-function sendVMode(){ localStorage.setItem('rr_vmode', $('#vmode').value); sendCtl({ t:'vmode', mode:$('#vmode').value }); }
+function sendVMode(){ localStorage.setItem('rr_vmode',$('#vmode').value); sendCtl({t:'vmode',mode:$('#vmode').value}); }
 
 $('#btnDisc').onclick = () => endSession();
 function endSession(){
-  const d = current; current = null;
-  try{ ws && ws.close(); }catch(e){} ws=null;
-  try{ decoder && decoder.state!=='closed' && decoder.close(); }catch(e){} decoder=null;
-  $('#session').classList.add('hidden'); $('#home').classList.remove('hidden');
-  loadDevices();
+  current=null;
+  try{ ws&&ws.close(); }catch(e){} ws=null;
+  try{ decoder&&decoder.state!=='closed'&&decoder.close(); }catch(e){} decoder=null;
+  $('#session').classList.add('hidden'); $('#home').classList.remove('hidden'); loadDevices();
 }
 
-// init
-loadCfg();
-const savedMode = localStorage.getItem('rr_vmode'); if(savedMode) $('#vmode').value = savedMode;
-// il canvas esiste già nel DOM: lego il controllo
-canvas = $('#remote'); bindCanvas();
+// =======================================================
+//                 TRASFERIMENTO FILE
+// =======================================================
+let fpPath='', dl=null;  // dl: download in corso {name, parts:[]}
+const b64ToBytes = b => { const s=atob(b), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i); return u; };
+const bytesToB64 = u => { let s=''; for(let i=0;i<u.length;i++) s+=String.fromCharCode(u[i]); return btoa(s); };
+function fpStatus(s){ $('#fpStatus').textContent=s; }
 
-// esposto per i test
-window.__renko = { startSession, onVideo:(b)=>onVideo(b), get frames(){return frames;} };
+$('#btnFiles').onclick = () => { $('#filePanel').classList.toggle('hidden'); if(!$('#filePanel').classList.contains('hidden')){ sendCtl({t:'f.ls',path:fpPath}); fpStatus('caricamento…'); } };
+$('#fpClose').onclick = closeFiles;
+function closeFiles(){ $('#filePanel').classList.add('hidden'); }
+$('#fpUp').onclick = () => { if(fpUpPath!=null) { sendCtl({t:'f.ls',path:fpUpPath}); } };
+
+let fpUpPath=null;
+function onFileMsg(o){
+  switch(o.t){
+    case 'f.ls_res': fpPath=o.path; fpUpPath=o.up; $('#fpPath').textContent=o.path; renderFiles(o.entries||[]); fpStatus(''); break;
+    case 'f.err': fpStatus('⚠ '+o.msg); break;
+    case 'f.get_begin': dl={ name:o.name, size:o.size, parts:[], got:0 }; fpStatus('scarico '+o.name+'…'); break;
+    case 'f.chunk': if(dl){ const b=b64ToBytes(o.d); dl.parts.push(b); dl.got+=b.length; fpStatus('scarico '+dl.name+' '+human(dl.got)+'/'+human(dl.size)); } break;
+    case 'f.get_end': if(dl){ saveBlob(dl.name, dl.parts); fpStatus('✓ '+dl.name+' scaricato'); dl=null; } break;
+    case 'f.put_ok': fpStatus('✓ caricato'); sendCtl({t:'f.ls',path:fpPath}); break;
+  }
+}
+function renderFiles(entries){
+  let html='';
+  for(const e of entries){
+    if(e.d) html += `<div class="frow" data-dir="${esc(fpPath.replace(/\/$/,''))}/${esc(e.n)}"><span class="ic">📁</span><span class="nm">${esc(e.n)}</span></div>`;
+    else html += `<div class="frow"><span class="ic">📄</span><span class="nm">${esc(e.n)}</span><span class="sz">${human(e.s)}</span><button class="act" data-get="${esc(fpPath.replace(/\/$/,''))}/${esc(e.n)}">Scarica</button></div>`;
+  }
+  const list=$('#fpList'); list.innerHTML = html || '<div class="empty">Cartella vuota</div>';
+  list.querySelectorAll('.frow[data-dir]').forEach(r => r.onclick = () => sendCtl({t:'f.ls',path:r.dataset.dir}));
+  list.querySelectorAll('.act[data-get]').forEach(b => b.onclick = () => { dl=null; sendCtl({t:'f.get',path:b.dataset.get}); });
+}
+function saveBlob(name, parts){
+  const blob = new Blob(parts); const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
+$('#fpUpload').onchange = async e => {
+  const f = e.target.files[0]; if(!f) return;
+  fpStatus('carico '+f.name+'…');
+  sendCtl({t:'f.put_begin', path:fpPath, name:f.name});
+  const buf = new Uint8Array(await f.arrayBuffer());
+  const CH = 48*1024;
+  for(let i=0;i<buf.length;i+=CH){
+    sendCtl({t:'f.chunk', d:bytesToB64(buf.subarray(i,i+CH))});
+    if(ws.bufferedAmount > 4_000_000) await new Promise(r=>setTimeout(r,20));
+  }
+  sendCtl({t:'f.put_end'});
+  e.target.value='';
+};
+
+// init
+boot();
+const sm = localStorage.getItem('rr_vmode'); if(sm) $('#vmode').value = sm;
+window.__renko = { startSession, onVideo:(b)=>onVideo(b), onFileMsg, get frames(){return frames;} };
 </script>
 </body>
 </html>
