@@ -2,556 +2,314 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Renko Remote</title>
 <link rel="stylesheet" href="style.css">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 </head>
 <body>
 
-<!-- ======== HOME: login + lista dispositivi ======== -->
+<!-- ================= HOME ================= -->
 <div id="home">
-  <header id="brand">
-    <div class="logo">◎</div>
-    <div>
-      <h1>Renko Remote</h1>
-      <p class="sub">Controllo remoto della tua flotta di tablet POS.</p>
-    </div>
-  </header>
+  <div id="brand">
+    <div class="logo">🖥️</div>
+    <div><h1>Renko Remote</h1><p class="sub">Controllo remoto della flotta POS</p></div>
+  </div>
 
-  <div class="card">
-    <div class="row">
-      <input id="email" class="grow" type="email" placeholder="La tua email (master)" autocomplete="username">
-      <button id="btnLogin" class="btn">Entra</button>
-    </div>
+  <div class="card" id="loginCard">
+    <label>Email</label>
+    <input id="email" type="email" placeholder="tua@email.it" autocomplete="username">
     <details>
-      <summary>Impostazioni Supabase</summary>
-      <label>URL progetto Supabase</label>
-      <input id="sbUrl" placeholder="https://xxxx.supabase.co" style="width:100%">
-      <label>Chiave anon / publishable</label>
-      <input id="sbKey" placeholder="sb_publishable_..." style="width:100%">
+      <summary>Impostazioni connessione</summary>
+      <label>Supabase URL</label><input id="sbUrl">
+      <label>Supabase anon key</label><input id="sbKey">
+      <label>Relay URL (wss://…)</label><input id="relayUrl">
+      <label>Relay key</label><input id="relayKey">
     </details>
+    <div class="row" style="margin-top:14px">
+      <button class="btn grow" id="btnLogin">Entra</button>
+    </div>
   </div>
 
-  <div id="listCard" class="card hidden">
+  <div class="card hidden" id="listCard">
     <div class="listhead">
-      <input id="search" class="grow" placeholder="Cerca dispositivo o gruppo…">
-      <button id="btnRefresh" class="ghost" title="Aggiorna">⟳</button>
+      <input class="grow" id="search" placeholder="Cerca dispositivo…">
+      <button class="ghost" id="btnRefresh" title="Aggiorna">⟳</button>
     </div>
-    <div id="devlist" class="devlist"></div>
+    <div class="devlist" id="devlist"></div>
+    <div class="empty hidden" id="emptyMsg">Nessun dispositivo.</div>
   </div>
 </div>
 
-<!-- ======== MODALE (gruppo / eliminazione) ======== -->
-<div id="modal" class="modal hidden">
-  <div class="modal-box">
-    <div class="modal-title" id="mTitle"></div>
-    <div id="mBody"></div>
-    <div class="modal-actions">
-      <button id="mCancel" class="ghost">Annulla</button>
-      <button id="mOk" class="btn">Salva</button>
-    </div>
-  </div>
-</div>
-<datalist id="groupList"></datalist>
-
-<!-- ======== SESSIONE ======== -->
+<!-- ================= SESSIONE ================= -->
 <div id="session" class="hidden">
   <div id="bar">
     <span class="nm" id="sName"></span>
-    <span class="status" id="sStatus"></span>
-    <select id="vmode" title="Modalità video">
-      <option value="fast">⚡ Reattiva</option>
-      <option value="balanced" selected>⚖️ Equilibrata</option>
-      <option value="quality">🔍 Qualità</option>
+    <span class="status" id="status"></span>
+    <select id="vmode" title="Qualità">
+      <option value="fast">Reattiva</option>
+      <option value="balanced" selected>Equilibrata</option>
+      <option value="quality">Qualità</option>
     </select>
-    <button id="btnFiles" class="ghost">📁 File</button>
-    <button id="btnClose" class="danger">✕ Disconnetti</button>
+    <button class="ghost" id="btnDisc">✕ Disconnetti</button>
   </div>
   <div id="stage">
-    <video id="remote" autoplay playsinline muted></video>
-    <div id="wait">In attesa del video dal dispositivo…</div>
-
-    <!-- pannello trasferimento file -->
-    <div id="filePanel" class="hidden">
-      <div class="fp-head">
-        <span>Trasferimento file</span>
-        <button id="fmClose" class="ghost">✕ Chiudi</button>
-      </div>
-      <div class="fp-body">
-        <div class="fp-col">
-          <div class="fp-bar">
-            <span class="fp-title">💻 Il tuo PC</span>
-            <button id="pcPick" class="ghost">Scegli cartella</button>
-            <button id="pcSendSel" class="btn" style="display:none"></button>
-          </div>
-          <div class="fp-path" id="pcPath">nessuna cartella aperta</div>
-          <div id="pcList" class="fp-list"></div>
-        </div>
-        <div class="fp-col">
-          <div class="fp-bar">
-            <span class="fp-title">📱 Dispositivo</span>
-            <button id="devUp" class="ghost">⬆︎ Su</button>
-            <button id="devGetSel" class="btn" style="display:none"></button>
-          </div>
-          <div class="fp-path" id="devPath"></div>
-          <div id="devList" class="fp-list"></div>
-        </div>
-      </div>
-      <div class="fp-status" id="fmStatus"></div>
-    </div>
+    <canvas id="remote"></canvas>
+    <div id="wait">Connessione…</div>
   </div>
   <div id="keys">
     <button data-k="back">◀ Indietro</button>
     <button data-k="home">⬤ Home</button>
-    <button data-k="recents">▦ Recenti</button>
+    <button data-k="recents">▣ Recenti</button>
   </div>
 </div>
 
+<!-- modale generica -->
+<div id="modal" class="modal hidden"><div class="modal-box">
+  <div class="modal-title" id="mTitle"></div>
+  <div id="mBody"></div>
+  <div class="modal-actions">
+    <button class="ghost" id="mCancel">Annulla</button>
+    <button class="btn" id="mOk">OK</button>
+  </div>
+</div></div>
+
+<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 const $ = s => document.querySelector(s);
+const esc = s => (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-// ---------- Config (modificabile dalla pagina, memorizzata) ----------
+// ---- configurazione di default (modificabile dalla pagina) ----
 const DEF = {
   url: 'https://obifzajmyjkikdicexry.supabase.co',
-  key: 'sb_publishable_2nTsqQPqA9S-w4bpbI8luw_dmqVh-pg'
+  key: 'sb_publishable_2nTsqQPqA9S-w4bpbI8luw_dmqVh-pg',
+  relayUrl: 'wss://renkoremote.duckdns.org',
+  relayKey: 'rnk-relay-9fK3x7Qw2p'
 };
-const ICE = [{ urls: 'stun:stun.l.google.com:19302' }];
 
-// Relay TURN sulla porta 443. Un SOLO provider (metered) per NON moltiplicare i
-// candidati: un PC con più interfacce di rete (Ethernet, Wi-Fi, adattatori virtuali)
-// genera un relay per ogni interfaccia × ogni URL, e con due provider ICE deve
-// verificare decine di coppie, molte morte, senza convergere in tempo. Qui teniamo
-// solo due URL: UDP:443 (veloce) e TLS/TCP:443 (passa i firewall ostici, come AnyDesk).
-const RELAY443 = [
-  // Relay coturn PROPRIO su VPS (Hetzner) in ascolto sulla 443, UDP + TCP.
-  // Fa hairpinning (relay↔relay) e inoltra il traffico in modo affidabile — ciò che
-  // metered non riusciva a fare sulla rete chiusa del ristorante.
-  { urls: 'turn:2.29.61.95:443',               username: 'renko', credential: 'R3nkoTurn2026xZ9q' },
-  { urls: 'turn:2.29.61.95:443?transport=tcp', username: 'renko', credential: 'R3nkoTurn2026xZ9q' }
-];
-
-// STUN (per il srflx) + relay 443 metered. Niente più Cloudflare: evita il raddoppio
-// dei candidati che impediva a ICE di arrivare alla coppia buona prima del timeout.
-async function getIce(){
-  const list = ICE.slice();
-  for(const s of RELAY443) list.push(s);
-  return list;
-}
+let sb = null, current = null, DEBUG = /debug/.test(location.search + location.hash);
 
 function loadCfg(){
-  $('#sbUrl').value = localStorage.getItem('rr_url') || DEF.url;
-  $('#sbKey').value = localStorage.getItem('rr_key') || DEF.key;
-  $('#email').value = localStorage.getItem('rr_email') || '';
+  $('#sbUrl').value   = localStorage.getItem('rr_url')   || DEF.url;
+  $('#sbKey').value   = localStorage.getItem('rr_key')   || DEF.key;
+  $('#relayUrl').value= localStorage.getItem('rr_relay') || DEF.relayUrl;
+  $('#relayKey').value= localStorage.getItem('rr_rkey')  || DEF.relayKey;
+  $('#email').value   = localStorage.getItem('rr_email') || '';
 }
-let sb = null;
-function connectDb(){
-  const url = $('#sbUrl').value.trim() || DEF.url;
-  const key = $('#sbKey').value.trim() || DEF.key;
-  localStorage.setItem('rr_url', url);
-  localStorage.setItem('rr_key', key);
-  sb = window.supabase.createClient(url, key);
+function saveCfg(){
+  localStorage.setItem('rr_url',   $('#sbUrl').value.trim());
+  localStorage.setItem('rr_key',   $('#sbKey').value.trim());
+  localStorage.setItem('rr_relay', $('#relayUrl').value.trim());
+  localStorage.setItem('rr_rkey',  $('#relayKey').value.trim());
+  localStorage.setItem('rr_email', $('#email').value.trim().toLowerCase());
 }
 
-// ---------- Lista dispositivi ----------
-let email = '';
-let devices = [];
+$('#btnLogin').onclick = async () => {
+  saveCfg();
+  const url = $('#sbUrl').value.trim(), key = $('#sbKey').value.trim();
+  if(!$('#email').value.trim()){ alert('Inserisci la email'); return; }
+  sb = supabase.createClient(url, key);
+  $('#loginCard').classList.add('hidden');
+  $('#listCard').classList.remove('hidden');
+  loadDevices();
+};
+
+// ---------- lista dispositivi (da Supabase) ----------
+function isOnline(d){ return d.last_seen && (Date.now() - new Date(d.last_seen).getTime() < 90000); }
+let allDevices = [];
+
 async function loadDevices(){
-  const { data, error } = await sb.from('devices').select('*').eq('owner_email', email);
-  if(error){ $('#devlist').innerHTML = '<div class="empty">Errore: '+error.message+'</div>'; return; }
-  devices = data || [];
+  const { data, error } = await sb.from('devices').select('*').order('name');
+  if(error){ $('#devlist').innerHTML = '<div class="empty">Errore: '+esc(error.message)+'</div>'; return; }
+  allDevices = data || [];
   renderDevices();
 }
-function isOnline(d){
-  if(!d.last_seen) return false;
-  return (Date.now() - new Date(d.last_seen).getTime()) < 90000;
-}
-function esc(s){ return (s||'').replace(/[&<>"]/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c])); }
-
 function renderDevices(){
-  // popola l'elenco gruppi esistenti (per il campo con suggerimenti)
-  const allGroups = [...new Set(devices.map(d=>d.group_name).filter(Boolean))].sort();
-  $('#groupList').innerHTML = allGroups.map(g=>`<option value="${esc(g)}">`).join('');
-
   const q = $('#search').value.trim().toLowerCase();
-  const box = $('#devlist'); box.innerHTML = '';
-  const list = devices.filter(d =>
-    !q || (d.name||'').toLowerCase().includes(q) || (d.group_name||'').toLowerCase().includes(q));
-  if(!list.length){ box.innerHTML = '<div class="empty">Nessun dispositivo.</div>'; return; }
+  const list = allDevices.filter(d => !q || (d.name||'').toLowerCase().includes(q) || (d.device_id||'').toLowerCase().includes(q));
+  $('#emptyMsg').classList.toggle('hidden', list.length>0);
   const groups = {};
-  list.forEach(d => { const g = d.group_name || 'Senza gruppo'; (groups[g] = groups[g]||[]).push(d); });
-  Object.keys(groups).sort().forEach(g => {
-    const h = document.createElement('div'); h.className='grp';
-    h.innerHTML = `<span>${esc(g)}</span><span class="grp-n">${groups[g].length}</span>`;
-    box.appendChild(h);
-    groups[g].sort((a,b)=>(a.name||'').localeCompare(b.name||'')).forEach(d => {
-      const el = document.createElement('div'); el.className='dev';
-      el.innerHTML = `
+  for(const d of list){ const g = d.group_name || 'Senza gruppo'; (groups[g]=groups[g]||[]).push(d); }
+  let html = '';
+  for(const g of Object.keys(groups).sort()){
+    html += `<div class="grp">${esc(g)}<span class="grp-n">${groups[g].length}</span></div>`;
+    for(const d of groups[g]){
+      html += `<div class="dev" data-id="${esc(d.device_id)}">
         <span class="dot ${isOnline(d)?'on':''}"></span>
-        <div class="dev-main">
-          <div class="nm">${esc(d.name||d.device_id)}</div>
-          <div class="meta">${isOnline(d)?'online':'offline'} · ${esc(d.device_id)}</div>
-        </div>
+        <div class="dev-main"><div class="nm">${esc(d.name||d.device_id)}</div>
+          <div class="meta">${isOnline(d)?'online':'offline'} · ${esc(d.device_id)}</div></div>
         <div class="dev-actions">
-          <button class="iconbtn" data-a="grp" title="Gruppo">📁</button>
-          <button class="iconbtn del" data-a="del" title="Elimina">🗑</button>
-        </div>`;
-      el.querySelector('.dev-main').onclick = ()=> startSession(d);
-      el.querySelector('.dot').onclick = ()=> startSession(d);
-      el.querySelector('[data-a="grp"]').onclick = (e)=>{ e.stopPropagation(); openGroupModal(d); };
-      el.querySelector('[data-a="del"]').onclick = (e)=>{ e.stopPropagation(); openDeleteModal(d); };
-      box.appendChild(el);
-    });
-  });
-}
-
-// ---------- Modale riutilizzabile ----------
-function closeModal(){ $('#modal').classList.add('hidden'); }
-function openModal(title, bodyHtml, okLabel, onOk){
-  $('#mTitle').textContent = title;
-  $('#mBody').innerHTML = bodyHtml;
-  $('#mOk').textContent = okLabel;
-  $('#mOk').className = okLabel.toLowerCase().includes('elimin') ? 'danger' : 'btn';
-  $('#mOk').onclick = onOk;
-  $('#modal').classList.remove('hidden');
-}
-$('#mCancel') && ($('#mCancel').onclick = closeModal);
-document.addEventListener('click', e=>{ if(e.target && e.target.id==='modal') closeModal(); });
-
-function openGroupModal(d){
-  openModal('Gruppo di ' + (d.name||d.device_id),
-    `<label>Nome gruppo (vuoto = nessun gruppo)</label>
-     <input id="mGroup" list="groupList" value="${esc(d.group_name||'')}" placeholder="Es. nome cliente" style="width:100%">`,
-    'Salva',
-    async ()=>{
-      const g = ($('#mGroup').value || '').trim();
-      const { error } = await sb.from('devices').update({ group_name: g || null }).eq('device_id', d.device_id);
-      closeModal();
-      if(error){ alert('Errore: ' + error.message); return; }
-      await loadDevices();
-    });
-  setTimeout(()=>{ const i=$('#mGroup'); if(i){ i.focus(); i.select(); } }, 50);
-}
-
-function openDeleteModal(d){
-  openModal('Elimina dispositivo',
-    `<p>Vuoi eliminare <b>${esc(d.name||d.device_id)}</b> dalla lista?</p>
-     <p class="muted">Il tablet, se ancora attivo, ricomparirà al prossimo avvio dell'app.</p>`,
-    'Elimina',
-    async ()=>{
-      await sb.from('signals').delete().eq('device_id', d.device_id).then(()=>{}, ()=>{});
-      const { error } = await sb.from('devices').delete().eq('device_id', d.device_id);
-      closeModal();
-      if(error){ alert('Errore: ' + error.message); return; }
-      await loadDevices();
-    });
-}
-
-// ---------- Segnalazione (Supabase) ----------
-// invia un segnale dal viewer al dispositivo
-async function sendSignal(sessionId, deviceId, type, payload){
-  await sb.from('signals').insert({
-    session_id: sessionId, device_id: deviceId, from_peer: 'viewer',
-    type, payload
-  });
-}
-// si iscrive agli INSERT di questa sessione provenienti dal dispositivo
-function subscribeSignals(sessionId, onMsg){
-  const ch = sb.channel('sig-'+sessionId)
-    .on('postgres_changes',
-        { event:'INSERT', schema:'public', table:'signals', filter:'session_id=eq.'+sessionId },
-        ({ new:row }) => { if(row.from_peer==='device') onMsg(row); })
-    .subscribe();
-  return ch;
-}
-
-// ---------- Sessione WebRTC ----------
-let pc=null, dc=null, dcFiles=null, chan=null, current=null;
-function setStatus(s){ $('#sStatus').textContent = s || ''; }
-
-// ---- modalità video (Reattiva / Equilibrata / Qualità) ----
-function currentVMode(){ return localStorage.getItem('rr_vmode') || 'balanced'; }
-function applyLatencyHint(){
-  if(!pc) return;
-  const m = currentVMode();
-  const delay = m==='fast'?0 : m==='quality'?0.2 : 0.08;   // secondi di buffer
-  const jit   = m==='fast'?0 : m==='quality'?200 : 80;      // ms
-  pc.getReceivers().forEach(r=>{ if(r.track && r.track.kind==='video'){
-    try{ r.playoutDelayHint = delay; }catch(e){}
-    try{ r.jitterBufferTarget = jit; }catch(e){}
-  }});
-}
-function sendVideoMode(){ if(dc && dc.readyState==='open') dc.send(JSON.stringify({ t:'vmode', mode: currentVMode() })); }
-
-async function startSession(d){
-  current = d;
-  const sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())+Math.random());
-  $('#home').classList.add('hidden');
-  $('#session').classList.remove('hidden');
-  $('#sName').textContent = d.name || d.device_id;
-  $('#wait').style.display=''; setStatus('connessione…');
-
-  // "all": host+srflx+relay. La stessa rete si chiude via host, il cross-network via relay.
-  // ?relay=1 forza solo-relay (per test mirati).
-  const FORCE_RELAY = /relay=1/.test(location.search + location.hash);
-  const iceList = await getIce();
-  pc = new RTCPeerConnection({ iceServers: iceList, iceTransportPolicy: FORCE_RELAY ? 'relay' : 'all' });
-  dc = pc.createDataChannel('control');
-  dc.onopen = () => sendVideoMode();        // comunica subito la modalità scelta
-  dcFiles = pc.createDataChannel('files'); dcFiles.binaryType='arraybuffer'; dcFiles.onmessage = onFilesMessage;
-  pc.addTransceiver('video', { direction:'recvonly' });
-
-  // buffer dei candidati del dispositivo finché la risposta non è applicata
-  let remoteSet=false, iceQueue=[], connected=false;
-  // diagnostica attiva con ?debug=1 (o #debug) nell'URL
-  const DEBUG = /debug/.test(location.search + location.hash);
-  let addedR=0, myRelay=0, devDiag='', statsTimer=null;
-  const addRemote = c => pc.addIceCandidate(c).then(()=>{ addedR++; }).catch(()=>{});
-
-  pc.ontrack = ev => { $('#remote').srcObject = ev.streams[0]; $('#wait').style.display='none'; applyLatencyHint(); };
-  pc.onicecandidate = ev => { if(ev.candidate){ if(ev.candidate.type==='relay') myRelay++;
-    sendSignal(sessionId, d.device_id, 'ice', ev.candidate.toJSON()); } };
-  pc.oniceconnectionstatechange = () => {
-    const s = pc.iceConnectionState;
-    if(s==='connected'||s==='completed'){ connected=true; if(statsTimer)clearInterval(statsTimer); setStatus('🟢 Collegato'); }
-    else if(!DEBUG){ if(s==='failed') setStatus('Connessione non riuscita'); else if(s==='checking') setStatus('Connessione…'); }
-  };
-
-  chan = subscribeSignals(sessionId, row => {
-    if(row.type==='answer'){
-      pc.setRemoteDescription(row.payload).then(()=>{
-        remoteSet=true; iceQueue.forEach(addRemote); iceQueue=[];
-      }).catch(()=>{});
-    } else if(row.type==='ice'){
-      if(row.payload && row.payload.m){ devDiag=row.payload.m; return; }   // diagnostica tablet, non un candidato
-      if(remoteSet) addRemote(row.payload); else iceQueue.push(row.payload);
-    } else if(row.type==='bye'){
-      setStatus('Chiusa dal dispositivo'); setTimeout(()=>endSession(false), 600);
+          <button class="iconbtn gr" title="Gruppo">📁</button>
+          <button class="iconbtn del" title="Elimina">🗑</button>
+        </div></div>`;
     }
-  });
-
-  // in debug: aggiorna la riga ogni secondo con stato ICE, candidati e coppie
-  if(DEBUG){
-    setStatus('DEBUG attivo…');
-    statsTimer = setInterval(async ()=>{
-      if(connected){ clearInterval(statsTimer); return; }
-      let line='';
-      try{ const st=await pc.getStats(); const c={}, pr=[]; let lh=0,ls=0,lr=0;
-        st.forEach(r=>{
-          if(r.type==='local-candidate'||r.type==='remote-candidate') c[r.id]=r.candidateType;
-          if(r.type==='local-candidate'){ if(r.candidateType==='host')lh++; else if(r.candidateType==='srflx')ls++; else if(r.candidateType==='relay')lr++; }
-          if(r.type==='candidate-pair') pr.push(r);
-        });
-        let ok=0,prog=0,fail=0,sel='';
-        pr.forEach(p=>{ if(p.state==='succeeded'){ok++; if(!sel)sel=(c[p.localCandidateId]||'?')+'/'+(c[p.remoteCandidateId]||'?');}
-          else if(p.state==='failed')fail++; else prog++; });
-        // mostra solo le coppie che coinvolgono un relay remoto (le utili), max 6
-        const useful = pr.filter(p=>(c[p.remoteCandidateId]==='relay'))
-          .map(p=>(c[p.localCandidateId]||'?')+'/'+(c[p.remoteCandidateId]||'?')+':'+p.state.slice(0,4)).slice(0,6).join(' ');
-        line = ` L:h${lh}s${ls}r${lr} ok${ok}/prog${prog}/fail${fail}${sel?' SEL='+sel:''}${useful?' | '+useful:''}`;
-      }catch(e){}
-      setStatus(`ICE:${pc?pc.iceConnectionState:'-'} R${addedR}${devDiag?' DEV['+devDiag+']':''}${line}`);
-    }, 1000);
   }
+  $('#devlist').innerHTML = html;
+  $('#devlist').querySelectorAll('.dev').forEach(el => {
+    const id = el.dataset.id; const d = allDevices.find(x=>x.device_id===id);
+    el.querySelector('.dev-main').onclick = () => startSession(d);
+    el.querySelector('.gr').onclick  = e => { e.stopPropagation(); openGroup(d); };
+    el.querySelector('.del').onclick = e => { e.stopPropagation(); openDelete(d); };
+  });
+}
+$('#search').oninput = renderDevices;
+$('#btnRefresh').onclick = loadDevices;
 
-  // crea e invia l'offerta
-  const offer = await pc.createOffer({ offerToReceiveVideo:true });
-  await pc.setLocalDescription(offer);
-  await sendSignal(sessionId, d.device_id, 'offer', { type:offer.type, sdp:offer.sdp });
-
-  // comando di controllo (tap/swipe/tasti)
-  window._sendCtl = o => { if(dc && dc.readyState==='open') dc.send(JSON.stringify(o)); };
-  current._sessionId = sessionId;
+// ---------- modale gruppi / elimina ----------
+function openModal(title, bodyHtml, onOk){
+  $('#mTitle').textContent = title; $('#mBody').innerHTML = bodyHtml;
+  $('#modal').classList.remove('hidden');
+  $('#mOk').onclick = async () => { await onOk(); };
+  $('#mCancel').onclick = () => $('#modal').classList.add('hidden');
+}
+function closeModal(){ $('#modal').classList.add('hidden'); }
+function openGroup(d){
+  const groups = [...new Set(allDevices.map(x=>x.group_name).filter(Boolean))];
+  openModal('Gruppo di ' + (d.name||d.device_id),
+    `<label>Nome gruppo (vuoto = nessuno)</label>
+     <input id="mGroup" list="glist" value="${esc(d.group_name||'')}">
+     <datalist id="glist">${groups.map(g=>`<option value="${esc(g)}">`).join('')}</datalist>`,
+    async () => { const g = ($('#mGroup').value||'').trim();
+      await sb.from('devices').update({ group_name: g||null }).eq('device_id', d.device_id);
+      closeModal(); loadDevices(); });
+}
+function openDelete(d){
+  openModal('Elimina dispositivo',
+    `<p>Eliminare <b>${esc(d.name||d.device_id)}</b> dalla lista?</p>
+     <p class="muted">Se il tablet è attivo, ricomparirà al prossimo avvio.</p>`,
+    async () => { await sb.from('devices').delete().eq('device_id', d.device_id); closeModal(); loadDevices(); });
 }
 
-async function endSession(notify){
-  if(notify && current) { try{ await sendSignal(current._sessionId, current.device_id, 'bye', {}); }catch(e){} }
-  if(chan) { try{ sb.removeChannel(chan); }catch(e){} chan=null; }
-  if(pc) { try{ pc.close(); }catch(e){} pc=null; }
-  dc=null; dcFiles=null;
-  $('#filePanel').classList.add('hidden'); devPath=''; devSel.clear(); pcSel.clear();
-  $('#devList').innerHTML=''; $('#pcList').innerHTML='';
-  $('#session').classList.add('hidden');
-  $('#home').classList.remove('hidden');
+// =======================================================
+//                 SESSIONE  (WSS + WebCodecs)
+// =======================================================
+let ws = null, decoder = null, cfgDone = false, canvas, ctx, frames = 0;
+function setStatus(s){ $('#status').textContent = s; }
+
+function startSession(d){
+  current = d;
+  $('#home').classList.add('hidden'); $('#session').classList.remove('hidden');
+  $('#sName').textContent = d.name || d.device_id;
+  $('#wait').style.display = ''; setStatus('connessione…');
+  canvas = $('#remote'); ctx = canvas.getContext('2d');
+  frames = 0; cfgDone = false; configuring = false; startedKey = false; ts = 0;
+
+  if(!('VideoDecoder' in window)){ setStatus('Browser senza WebCodecs — usa Chrome/Edge aggiornato'); return; }
+  setupDecoder();
+
+  const base = (localStorage.getItem('rr_relay')||DEF.relayUrl).replace(/\/+$/,'');
+  const key  = localStorage.getItem('rr_rkey')||DEF.relayKey;
+  const url  = `${base}/?role=viewer&id=${encodeURIComponent(d.device_id)}&key=${encodeURIComponent(key)}`;
+  ws = new WebSocket(url); ws.binaryType = 'arraybuffer';
+
+  ws.onopen = () => { setStatus('in attesa del tablet…'); sendCtl({ t:'kf' }); sendVMode(); };
+  ws.onclose = () => { if(current) setStatus('connessione chiusa'); };
+  ws.onerror = () => setStatus('errore di rete');
+  ws.onmessage = ev => {
+    if(typeof ev.data === 'string'){ onMeta(JSON.parse(ev.data)); return; }
+    onVideo(new Uint8Array(ev.data));
+  };
+}
+
+function onMeta(m){
+  if(m.t==='meta'){ if(m.w && m.h){ canvas.width=m.w; canvas.height=m.h; } }
+  else if(m.t==='offline'){ setStatus('🔴 tablet offline'); }
+  else if(m.t==='stop'){ /* l'altro viewer ha preso il controllo */ }
+}
+
+// ---- WebCodecs H264 ----
+function setupDecoder(){
+  decoder = new VideoDecoder({
+    output: frame => { drawFrame(frame); frame.close(); },
+    error: e => { if(DEBUG) setStatus('decoder: '+e.message); }
+  });
+}
+function drawFrame(frame){
+  frames++;
+  if(canvas.width !== frame.displayWidth)  canvas.width  = frame.displayWidth;
+  if(canvas.height !== frame.displayHeight) canvas.height = frame.displayHeight;
+  ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+  if(frames===1){ $('#wait').style.display='none'; setStatus(DEBUG?('🟢 '+frames+' frame'):'🟢 Collegato'); }
+  else if(DEBUG && frames%30===0) setStatus('🟢 '+frames+' frame');
+}
+
+// Scansiona i NAL (Annex-B) per tipo: 7=SPS, 8=PPS, 5=IDR(key), 1=non-IDR(delta)
+function scanNals(buf){
+  let hasSPS=false, hasIDR=false, sps=null;
+  for(let i=0; i+4<buf.length; i++){
+    if(buf[i]===0 && buf[i+1]===0 && ((buf[i+2]===1) || (buf[i+2]===0 && buf[i+3]===1))){
+      const start = (buf[i+2]===1) ? i+3 : i+4;
+      const type = buf[start] & 0x1f;
+      if(type===7){ hasSPS=true; sps = buf.subarray(start, start+4); }
+      if(type===5){ hasIDR=true; }
+    }
+  }
+  return { key: hasSPS||hasIDR, sps };
+}
+let ts = 0, configuring = false, startedKey = false;
+async function ensureConfig(sps){
+  if(cfgDone || configuring) return;
+  configuring = true;
+  let codec = codecFromSps(sps);
+  let sup = await VideoDecoder.isConfigSupported({ codec, optimizeForLatency:true }).catch(()=>({supported:false}));
+  if(!sup.supported){ codec = 'avc1.42E01E'; sup = await VideoDecoder.isConfigSupported({ codec, optimizeForLatency:true }).catch(()=>({supported:false})); }
+  if(!sup.supported){ setStatus('codec H264 non supportato dal browser'); configuring=false; return; }
+  try { decoder.configure(sup.config || { codec, optimizeForLatency:true }); cfgDone = true; startedKey = false; sendCtl({ t:'kf' }); }
+  catch(e){ setStatus('decoder: '+e.message); }
+  configuring = false;
+}
+function onVideo(buf){
+  const info = scanNals(buf);
+  if(!cfgDone){ if(info.sps) ensureConfig(info.sps); else sendCtl({ t:'kf' }); return; }
+  if(!startedKey){ if(!info.key){ sendCtl({ t:'kf' }); return; } startedKey = true; }   // parti sempre da un keyframe
+  if(decoder.state !== 'configured') return;
+  try { decoder.decode(new EncodedVideoChunk({ type: info.key?'key':'delta', timestamp: ts++, data: buf })); }
+  catch(e){ if(DEBUG) setStatus('decode: '+e.message); }
+}
+// Costruisce la stringa codec 'avc1.PPCCLL' dai primi byte dell'SPS
+function codecFromSps(sps){
+  const p = sps[1], c = sps[2], l = sps[3];
+  const h = n => n.toString(16).padStart(2,'0');
+  return 'avc1.' + h(p) + h(c) + h(l);
+}
+
+// ---------- controllo (canvas → device) ----------
+function sendCtl(o){ if(ws && ws.readyState===1) ws.send(JSON.stringify(o)); }
+function relPos(ev){ const r=canvas.getBoundingClientRect(); return { x:(ev.clientX-r.left)/r.width, y:(ev.clientY-r.top)/r.height }; }
+let down=null, downT=0, moved=false;
+function bindCanvas(){
+  canvas.onpointerdown = e => { down = relPos(e); downT = Date.now(); moved=false; canvas.setPointerCapture(e.pointerId); };
+  canvas.onpointermove = e => { if(down){ const p=relPos(e); if(Math.hypot(p.x-down.x,p.y-down.y)>0.01) moved=true; } };
+  canvas.onpointerup   = e => {
+    if(!down) return; const p=relPos(e); const dt=Date.now()-downT;
+    if(moved) sendCtl({ t:'swipe', x1:down.x, y1:down.y, x2:p.x, y2:p.y, ms:Math.min(dt,800) });
+    else if(dt>500) sendCtl({ t:'longpress', x:p.x, y:p.y });
+    else sendCtl({ t:'tap', x:p.x, y:p.y });
+    down=null;
+  };
+  canvas.oncontextmenu = e => { e.preventDefault(); const p=relPos(e); sendCtl({ t:'longpress', x:p.x, y:p.y }); };
+}
+
+document.querySelectorAll('#keys button').forEach(b => b.onclick = () => sendCtl({ t:b.dataset.k }));
+$('#vmode').onchange = sendVMode;
+function sendVMode(){ localStorage.setItem('rr_vmode', $('#vmode').value); sendCtl({ t:'vmode', mode:$('#vmode').value }); }
+
+$('#btnDisc').onclick = () => endSession();
+function endSession(){
+  const d = current; current = null;
+  try{ ws && ws.close(); }catch(e){} ws=null;
+  try{ decoder && decoder.state!=='closed' && decoder.close(); }catch(e){} decoder=null;
+  $('#session').classList.add('hidden'); $('#home').classList.remove('hidden');
   loadDevices();
 }
 
-// ======================= TRASFERIMENTO FILE =======================
-let devPath='', devUpPath='', incoming=null, incomingResolve=null, dlLabel='';
-let pcDirHandle=null, pcStack=[];
-let devSel=new Set(), pcSel=new Map();
-
-function human(n){ if(n<1024)return n+' B'; if(n<1048576)return (n/1024).toFixed(1)+' KB';
-  if(n<1073741824)return (n/1048576).toFixed(1)+' MB'; return (n/1073741824).toFixed(1)+' GB'; }
-function fmStatus(s){ $('#fmStatus').textContent = s || ''; }
-function fpSend(o){ if(dcFiles && dcFiles.readyState==='open') dcFiles.send(JSON.stringify(o)); }
-
-function toggleSelDev(full,row){ if(devSel.has(full)){devSel.delete(full);row.classList.remove('sel');}
-  else{devSel.add(full);row.classList.add('sel');} updateSelBars(); }
-function toggleSelPc(name,handle,row){ if(pcSel.has(name)){pcSel.delete(name);row.classList.remove('sel');}
-  else{pcSel.set(name,handle);row.classList.add('sel');} updateSelBars(); }
-function updateSelBars(){
-  const d=$('#devGetSel'); d.style.display=devSel.size?'':'none'; d.textContent=`◀ Scarica ${devSel.size}`;
-  const p=$('#pcSendSel'); p.style.display=pcSel.size?'':'none'; p.textContent=`▶ Invia ${pcSel.size}`;
-}
-
-function onFilesMessage(e){
-  if(typeof e.data !== 'string'){
-    if(incoming){ incoming.chunks.push(e.data); incoming.recv += (e.data.byteLength||e.data.size||0);
-      if(incoming.size) fmStatus(`${incoming.label} — ${Math.floor(incoming.recv/incoming.size*100)}%`); }
-    return;
-  }
-  const m = JSON.parse(e.data);
-  if(m.op==='ls_res'){ devPath=m.path; devUpPath=m.up; renderDev(m); fmStatus(''); }
-  else if(m.op==='err'){ fmStatus('⚠ '+m.msg); }
-  else if(m.op==='get_begin'){ incoming={name:m.name,size:m.size,chunks:[],recv:0,label:dlLabel||('scarico '+m.name)}; fmStatus(incoming.label+'…'); }
-  else if(m.op==='get_end'){ finishIncoming(); }
-  else if(m.op==='put_ok'){ fpSend({op:'ls',path:devPath}); }
-}
-
-function renderDev(m){
-  $('#devPath').textContent = m.path; devSel.clear();
-  const box=$('#devList'); box.innerHTML='';
-  (m.entries||[]).forEach(en=>{
-    const full = m.path.replace(/\/$/,'') + '/' + en.n;
-    const row=document.createElement('div'); row.className='frow';
-    row.innerHTML = `<span class="ic">${en.d?'📁':'📄'}</span><span class="nm">${esc(en.n)}</span>
-      <span class="sz">${en.d?'':human(en.s)}</span>
-      ${en.d?'':'<button class="act">Scarica ◀</button>'}`;
-    const hit=()=>{ if(en.d) fpSend({op:'ls',path:full}); else toggleSelDev(full,row); };
-    row.querySelector('.nm').onclick=hit; row.querySelector('.ic').onclick=hit;
-    const a=row.querySelector('.act'); if(a) a.onclick=(ev)=>{ev.stopPropagation(); devToPc(full,en.n);};
-    box.appendChild(row);
-  });
-  updateSelBars();
-}
-
-async function renderPc(){
-  const box=$('#pcList'); box.innerHTML=''; pcSel.clear(); updateSelBars();
-  if(!window.showDirectoryPicker){ box.innerHTML='<div class="empty">Browser senza accesso cartelle. Usa Chrome/Edge.</div>'; return; }
-  const handle = pcStack[pcStack.length-1] || pcDirHandle;
-  if(!handle){ $('#pcPath').textContent='nessuna cartella aperta'; return; }
-  $('#pcPath').textContent = pcStack.map(h=>h.name).join(' / ') || handle.name;
-  const items=[];
-  for await (const [name,h] of handle.entries()) items.push([name,h]);
-  items.sort((a,b)=> (a[1].kind===b[1].kind) ? a[0].localeCompare(b[0]) : (a[1].kind==='directory'?-1:1));
-  if(pcStack.length>1){
-    const up=document.createElement('div'); up.className='frow'; up.innerHTML='<span class="ic">⬆︎</span><span class="nm">..</span>';
-    up.onclick=()=>{ pcStack.pop(); renderPc(); }; box.appendChild(up);
-  }
-  for(const [name,h] of items){
-    const dir = h.kind==='directory';
-    const row=document.createElement('div'); row.className='frow';
-    row.innerHTML = `<span class="ic">${dir?'📁':'📄'}</span><span class="nm">${esc(name)}</span>
-      ${dir?'':'<button class="act">▶ Invia</button>'}`;
-    const hit=()=>{ if(dir){ pcStack.push(h); renderPc(); } else { toggleSelPc(name,h,row); } };
-    row.querySelector('.nm').onclick=hit; row.querySelector('.ic').onclick=hit;
-    const a=row.querySelector('.act'); if(a) a.onclick=(ev)=>{ev.stopPropagation(); pcToDev(h,name);};
-    box.appendChild(row);
-  }
-}
-
-async function pcToDev(fileHandle,name,idx,total){
-  const pfx = total?`(${idx}/${total}) `:'';
-  const file = await fileHandle.getFile();
-  fpSend({op:'put_begin', path:devPath, name});
-  const CHUNK=16*1024; const buf=await file.arrayBuffer(); const tot=buf.byteLength||1;
-  for(let off=0; off<buf.byteLength; off+=CHUNK){
-    while(dcFiles.bufferedAmount>1_000_000) await new Promise(r=>setTimeout(r,15));
-    dcFiles.send(buf.slice(off, off+CHUNK));
-    fmStatus(`${pfx}invio ${name} — ${Math.floor(Math.min(off+CHUNK,buf.byteLength)/tot*100)}%`);
-  }
-  fpSend({op:'put_end'});
-  while(dcFiles.bufferedAmount>0) await new Promise(r=>setTimeout(r,15));
-  if(!total) fmStatus('inviato ✓');
-}
-
-async function devToPc(path,name,idx,total){
-  const pfx = total?`(${idx}/${total}) `:'';
-  dlLabel = `${pfx}scarico ${name}`;
-  const blobP = new Promise(res=> incomingResolve=res);
-  fpSend({op:'get', path});
-  const blob = await blobP; dlLabel='';
-  try{
-    if(pcDirHandle){
-      const dir = pcStack[pcStack.length-1] || pcDirHandle;
-      const fh = await dir.getFileHandle(name, {create:true});
-      const w = await fh.createWritable(); await w.write(blob); await w.close();
-      fmStatus(`${name} salvato sul PC ✓`); renderPc();
-    } else {
-      const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click();
-      fmStatus(`${name} scaricato ✓`);
-    }
-  }catch(err){ fmStatus('Errore salvataggio: '+err.message); }
-}
-
-function finishIncoming(){
-  if(!incoming) return;
-  const blob = new Blob(incoming.chunks); const r=incomingResolve;
-  incoming=null; incomingResolve=null; if(r) r(blob);
-}
-
-// ---------- Controllo: tap / swipe sul video ----------
-function norm(ev){
-  const r = $('#remote').getBoundingClientRect();
-  return { x:(ev.clientX-r.left)/r.width, y:(ev.clientY-r.top)/r.height };
-}
-(function wireControl(){
-  const v = $('#remote'); let down=null;
-  v.addEventListener('pointerdown', e=>{ down={p:norm(e),t:Date.now()}; });
-  v.addEventListener('pointerup', e=>{
-    if(!down) return; const p=norm(e); const dt=Date.now()-down.t;
-    const moved=Math.hypot(p.x-down.p.x, p.y-down.p.y);
-    if(moved>0.03) window._sendCtl({ t:'swipe', x1:down.p.x,y1:down.p.y, x2:p.x,y2:p.y, ms:Math.min(dt,800) });
-    else if(dt>=500) window._sendCtl({ t:'longpress', x:p.x, y:p.y, ms:Math.min(dt,1200) });
-    else window._sendCtl({ t:'tap', x:p.x, y:p.y });
-    down=null;
-  });
-  v.addEventListener('contextmenu', e=>{ e.preventDefault(); const p=norm(e); window._sendCtl({ t:'longpress', x:p.x, y:p.y, ms:700 }); });
-})();
-document.querySelectorAll('#keys button').forEach(b=>{
-  b.onclick = ()=> window._sendCtl({ t:b.dataset.k });
-});
-
-// ---------- UI wiring ----------
-$('#btnLogin').onclick = async ()=>{
-  email = $('#email').value.trim().toLowerCase();
-  if(!email){ alert('Inserisci la tua email'); return; }
-  localStorage.setItem('rr_email', email);
-  connectDb();
-  $('#listCard').classList.remove('hidden');
-  await loadDevices();
-};
-$('#btnRefresh').onclick = loadDevices;
-$('#search').oninput = renderDevices;
-$('#btnClose').onclick = ()=> endSession(true);
-$('#vmode').value = currentVMode();
-$('#vmode').onchange = (e)=>{ localStorage.setItem('rr_vmode', e.target.value); applyLatencyHint(); sendVideoMode(); };
-
-// ---- file panel ----
-$('#btnFiles').onclick = ()=>{
-  const fp=$('#filePanel'); fp.classList.toggle('hidden');
-  if(!fp.classList.contains('hidden')){ if(!devPath) fpSend({op:'ls',path:''}); renderPc(); }
-};
-$('#fmClose').onclick = ()=> $('#filePanel').classList.add('hidden');
-$('#devUp').onclick = ()=> fpSend({op:'ls', path:devUpPath});
-$('#pcPick').onclick = async ()=>{
-  try{ pcDirHandle = await window.showDirectoryPicker(); pcStack=[pcDirHandle]; renderPc(); }catch(e){}
-};
-$('#pcSendSel').onclick = async ()=>{
-  const list=[...pcSel.entries()]; let i=0;
-  for(const [name,h] of list){ i++; await pcToDev(h,name,i,list.length); }
-  fpSend({op:'ls',path:devPath}); fmStatus(`inviati ${list.length} file ✓`);
-};
-$('#devGetSel').onclick = async ()=>{
-  const list=[...devSel]; let i=0;
-  for(const full of list){ i++; await devToPc(full, full.split('/').pop(), i, list.length); }
-  fmStatus(`scaricati ${list.length} file ✓`);
-};
-
+// init
 loadCfg();
-// espone funzioni per i test automatici headless
-window.__renko = { startSession, loadDevices, get sb(){return sb;}, setSb(x){sb=x;}, setEmail(e){email=e;} };
+const savedMode = localStorage.getItem('rr_vmode'); if(savedMode) $('#vmode').value = savedMode;
+// il canvas esiste già nel DOM: lego il controllo
+canvas = $('#remote'); bindCanvas();
+
+// esposto per i test
+window.__renko = { startSession, onVideo:(b)=>onVideo(b), get frames(){return frames;} };
 </script>
 </body>
 </html>
