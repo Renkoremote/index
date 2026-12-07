@@ -263,6 +263,7 @@ function startSession(d){
 function onMeta(m){
   if(m.t==='meta'){ if(m.w&&m.h){ canvas.width=m.w; canvas.height=m.h; } }
   else if(m.t==='offline'){ setStatus('🔴 tablet offline'); }
+  else if(m.t==='wait'){ setStatus('⏳ '+(m.m||'avvio condivisione schermo sul tablet…')); }
   else if(m.t==='encerr'){ setStatus('errore cattura: '+(m.m||'')); }
 }
 
