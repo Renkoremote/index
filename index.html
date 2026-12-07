@@ -234,6 +234,7 @@ function openDelete(d){
 //                 SESSIONE  (WSS + WebCodecs)
 // =======================================================
 let ws=null, decoder=null, cfgDone=false, configuring=false, startedKey=false, ts=0, canvas, ctx, frames=0;
+let vpkts=0, lastCodec='', lastMetaW=0, lastMetaH=0, diagTimer=null, recovering=false;
 const setStatus = s => $('#status').textContent = s;
 
 function startSession(d){
@@ -243,25 +244,52 @@ function startSession(d){
   $('#wait').style.display=''; setStatus('connessione…');
   canvas = $('#remote'); ctx = canvas.getContext('2d'); bindCanvas();
   frames=0; cfgDone=false; configuring=false; startedKey=false; ts=0;
+  vpkts=0; lastCodec=''; lastMetaW=0; lastMetaH=0; recovering=false;
   closeFiles();
 
   if(!('VideoDecoder' in window)){ setStatus('Browser senza WebCodecs — usa Chrome/Edge aggiornato'); return; }
-  decoder = new VideoDecoder({ output: f=>{ drawFrame(f); f.close(); }, error: e=>{ if(DEBUG) setStatus('decoder: '+e.message); } });
+  newDecoder();
+  startDiagWatch();
 
   const base = cfg('rr_relay', DEF.relayUrl).replace(/\/+$/,'');
   const key  = cfg('rr_rkey', DEF.relayKey);
   ws = new WebSocket(`${base}/?role=viewer&id=${encodeURIComponent(d.device_id)}&key=${encodeURIComponent(key)}`);
   ws.binaryType = 'arraybuffer';
   ws.onopen = () => { setStatus('in attesa del tablet…'); sendCtl({t:'kf'}); sendVMode(); };
-  ws.onclose = () => { if(current) setStatus('connessione chiusa'); };
+  ws.onclose = () => { clearTimeout(diagTimer); if(current) setStatus('connessione chiusa'); };
   ws.onerror = () => setStatus('errore di rete');
   ws.onmessage = ev => {
     if(typeof ev.data === 'string'){ const o=JSON.parse(ev.data); if((o.t||'').startsWith('f.')) onFileMsg(o); else onMeta(o); return; }
     onVideo(new Uint8Array(ev.data));
   };
 }
+// crea un VideoDecoder nuovo (dopo errore il decoder resta inutilizzabile e va ricreato)
+function newDecoder(){
+  try{ if(decoder && decoder.state!=='closed') decoder.close(); }catch(_){}
+  decoder = new VideoDecoder({
+    output: f=>{ drawFrame(f); f.close(); },
+    error: e=>{ setStatus('decoder: '+(e.message||e)); recoverDecoder(); }
+  });
+  cfgDone=false; configuring=false; startedKey=false;
+}
+// auto-recupero: ricrea il decoder e richiedi un keyframe, senza avvitarsi in loop
+function recoverDecoder(){
+  if(recovering) return; recovering=true;
+  setTimeout(()=>{ recovering=false; if(!current) return; newDecoder(); try{ sendCtl({t:'kf'}); }catch(_){} }, 400);
+}
+// watchdog: se dopo qualche secondo non c'è ancora un fotogramma, spiega PERCHÉ
+function startDiagWatch(){
+  clearTimeout(diagTimer);
+  diagTimer = setTimeout(()=>{
+    if(!current || frames>0) return;
+    if(vpkts===0)      setStatus('⏳ nessun video dal tablet — in attesa condivisione schermo…');
+    else if(!cfgDone)  setStatus('⚠ video ricevuto ('+vpkts+' pacchetti) ma codec non inizializzato'+(lastCodec?' ['+lastCodec+']':''));
+    else               setStatus('⚠ '+vpkts+' pacchetti '+(lastMetaW&&lastMetaH?lastMetaW+'×'+lastMetaH+' ':'')+(lastCodec?lastCodec+' ':'')+'ma 0 fotogrammi: decoder/risoluzione non compatibili');
+    startDiagWatch();
+  }, 3500);
+}
 function onMeta(m){
-  if(m.t==='meta'){ if(m.w&&m.h){ canvas.width=m.w; canvas.height=m.h; } }
+  if(m.t==='meta'){ if(m.w&&m.h){ lastMetaW=m.w; lastMetaH=m.h; canvas.width=m.w; canvas.height=m.h; } }
   else if(m.t==='offline'){ setStatus('🔴 tablet offline'); }
   else if(m.t==='wait'){ setStatus('⏳ '+(m.m||'avvio condivisione schermo sul tablet…')); }
   else if(m.t==='encerr'){ setStatus('errore cattura: '+(m.m||'')); }
@@ -273,7 +301,7 @@ function drawFrame(frame){
   if(canvas.width!==frame.displayWidth) canvas.width=frame.displayWidth;
   if(canvas.height!==frame.displayHeight) canvas.height=frame.displayHeight;
   ctx.drawImage(frame,0,0,canvas.width,canvas.height);
-  if(frames===1){ $('#wait').style.display='none'; setStatus(DEBUG?('🟢 '+frames):'🟢 Collegato'); }
+  if(frames===1){ clearTimeout(diagTimer); $('#wait').style.display='none'; setStatus(DEBUG?('🟢 '+frames):'🟢 Collegato'); }
   else if(DEBUG && frames%30===0) setStatus('🟢 '+frames);
 }
 function scanNals(buf){
@@ -290,15 +318,16 @@ function scanNals(buf){
 async function ensureConfig(sps){
   if(cfgDone||configuring) return; configuring=true;
   const h=n=>n.toString(16).padStart(2,'0');
-  let codec='avc1.'+h(sps[1])+h(sps[2])+h(sps[3]);
+  let codec='avc1.'+h(sps[1])+h(sps[2])+h(sps[3]); lastCodec=codec;
   let sup=await VideoDecoder.isConfigSupported({codec,optimizeForLatency:true}).catch(()=>({supported:false}));
-  if(!sup.supported){ codec='avc1.42E01E'; sup=await VideoDecoder.isConfigSupported({codec,optimizeForLatency:true}).catch(()=>({supported:false})); }
+  if(!sup.supported){ codec='avc1.42E01E'; lastCodec=codec; sup=await VideoDecoder.isConfigSupported({codec,optimizeForLatency:true}).catch(()=>({supported:false})); }
   if(!sup.supported){ setStatus('codec H264 non supportato'); configuring=false; return; }
   try{ decoder.configure(sup.config||{codec,optimizeForLatency:true}); cfgDone=true; startedKey=false; sendCtl({t:'kf'}); }
   catch(e){ setStatus('decoder: '+e.message); }
   configuring=false;
 }
 function onVideo(buf){
+  vpkts++;
   const info=scanNals(buf);
   if(!cfgDone){ if(info.sps) ensureConfig(info.sps); else sendCtl({t:'kf'}); return; }
   if(!startedKey){ if(!info.key){ sendCtl({t:'kf'}); return; } startedKey=true; }
