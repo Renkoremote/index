@@ -125,3 +125,30 @@ label{font-size:12px;color:var(--dim);display:block;margin:10px 0 4px}
 .listhead{gap:8px}
 .frow .act{cursor:pointer}
 .frow:hover .ic{transform:scale(1.1)}
+
+/* ===== responsive telefoni + PWA ===== */
+html,body{overscroll-behavior:none}
+#session{height:100%}
+#stage,#remote{touch-action:none}            /* i tocchi vanno al controllo remoto, non allo scroll/zoom */
+#bar{padding-top:calc(8px + env(safe-area-inset-top))}
+#keys{padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+#home{padding-top:calc(28px + env(safe-area-inset-top))}
+
+@media(max-width:620px){
+  #bar{flex-wrap:wrap;gap:6px;padding:6px 10px;padding-top:calc(6px + env(safe-area-inset-top))}
+  #bar .nm{flex:1 1 55%;font-size:14px}
+  #bar .status{flex:1 1 100%;order:6;opacity:.92;font-size:12px}
+  #vmode,#bar .ghost{padding:9px 11px;font-size:13px}
+  #keys{gap:6px;padding:8px;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+  #keys button{flex:1;padding:14px 6px;font-size:14px}     /* bersagli tocco più grandi */
+  .card{padding:16px;border-radius:14px}
+  .modal-box{border-radius:14px}
+  .dev{padding:14px}                                        /* righe liste più comode al tocco */
+  .dev-actions{opacity:1}                                   /* niente hover su mobile: sempre visibili */
+  .iconbtn{padding:8px 10px;font-size:17px}
+}
+
+/* installata come app (standalone): togli margini superflui in cima */
+@media(display-mode:standalone){
+  #home{padding-top:calc(20px + env(safe-area-inset-top))}
+}
