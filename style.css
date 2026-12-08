@@ -152,3 +152,24 @@ html,body{overscroll-behavior:none}
 @media(display-mode:standalone){
   #home{padding-top:calc(20px + env(safe-area-inset-top))}
 }
+
+/* ===== modalità immersiva: collegamento a tutta pagina ===== */
+#session.immersive #stage{position:absolute;inset:0}
+#session.immersive #bar,
+#session.immersive #keys{position:absolute;left:0;right:0;z-index:20;
+  transition:transform .25s ease,opacity .25s ease}
+#session.immersive #bar{top:0;background:rgba(37,99,235,.86);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#session.immersive #keys{bottom:0;background:rgba(11,15,20,.70);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#session.immersive.hud-hidden #bar{transform:translateY(-100%);opacity:0;pointer-events:none}
+#session.immersive.hud-hidden #keys{transform:translateY(100%);opacity:0;pointer-events:none}
+
+/* pulsante fluttuante per mostrare/nascondere i comandi */
+#hudToggle{position:absolute;right:12px;bottom:74px;z-index:30;width:44px;height:44px;border-radius:50%;
+  background:rgba(0,0,0,.5);color:#fff;font-size:20px;line-height:1;display:none;
+  align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.3);
+  backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+#session.immersive #hudToggle{display:flex}
+#session.immersive.hud-hidden #hudToggle{bottom:calc(16px + env(safe-area-inset-bottom))}
+
+/* il pannello file resta sopra le barre in sovrimpressione */
+#filePanel{z-index:40}

@@ -78,6 +78,7 @@
     <button data-k="home">⬤ Home</button>
     <button data-k="recents">▣ Recenti</button>
   </div>
+  <button id="hudToggle" title="Mostra/nascondi comandi">⌄</button>
 
   <!-- pannello file (due colonne: PC | Tablet) -->
   <div id="filePanel" class="hidden">
@@ -246,9 +247,25 @@ let ws=null, decoder=null, cfgDone=false, configuring=false, startedKey=false, t
 let vpkts=0, lastCodec='', lastMetaW=0, lastMetaH=0, diagTimer=null, recovering=false;
 const setStatus = s => $('#status').textContent = s;
 
+// ---- modalità immersiva: schermo a tutta pagina, barre in sovrimpressione auto-nascondenti ----
+let hudTimer=null;
+function showHud(){
+  $('#session').classList.remove('hud-hidden');
+  $('#hudToggle').textContent='⌄';
+  clearTimeout(hudTimer);
+  hudTimer=setTimeout(hideHud, 4000);
+}
+function hideHud(){
+  clearTimeout(hudTimer);
+  $('#session').classList.add('hud-hidden');
+  $('#hudToggle').textContent='⌃';
+}
+$('#hudToggle').onclick = () => { if($('#session').classList.contains('hud-hidden')) showHud(); else hideHud(); };
+
 function startSession(d){
   current = d;
   $('#home').classList.add('hidden'); $('#session').classList.remove('hidden');
+  $('#session').classList.add('immersive'); showHud();
   $('#sName').textContent = d.name || d.device_id;
   $('#wait').style.display=''; setStatus('connessione…');
   canvas = $('#remote'); ctx = canvas.getContext('2d'); bindCanvas();
@@ -390,9 +407,11 @@ function saveLog(b64){
 $('#btnDisc').onclick = () => endSession();
 function endSession(){
   current=null;
+  clearTimeout(hudTimer);
   try{ ws&&ws.close(); }catch(e){} ws=null;
   try{ decoder&&decoder.state!=='closed'&&decoder.close(); }catch(e){} decoder=null;
-  $('#session').classList.add('hidden'); $('#home').classList.remove('hidden'); loadDevices();
+  $('#session').classList.add('hidden'); $('#session').classList.remove('immersive','hud-hidden');
+  $('#home').classList.remove('hidden'); loadDevices();
 }
 
 // =======================================================
