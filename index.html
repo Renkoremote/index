@@ -254,7 +254,7 @@ function openDelete(d){
 //                 SESSIONE  (WSS + WebCodecs)
 // =======================================================
 let ws=null, decoder=null, cfgDone=false, configuring=false, startedKey=false, ts=0, canvas, ctx, frames=0;
-let vpkts=0, lastCodec='', lastMetaW=0, lastMetaH=0, diagTimer=null, recovering=false;
+let vpkts=0, lastCodec='', lastMetaW=0, lastMetaH=0, diagTimer=null, recovering=false, preferSoftware=false;
 const setStatus = s => $('#status').textContent = s;
 
 // ---- modalità immersiva: schermo a tutta pagina, barre in sovrimpressione auto-nascondenti ----
@@ -280,7 +280,7 @@ function startSession(d){
   $('#wait').style.display=''; setStatus('connessione…');
   canvas = $('#remote'); ctx = canvas.getContext('2d'); bindCanvas();
   frames=0; cfgDone=false; configuring=false; startedKey=false; ts=0;
-  vpkts=0; lastCodec=''; lastMetaW=0; lastMetaH=0; recovering=false;
+  vpkts=0; lastCodec=''; lastMetaW=0; lastMetaH=0; recovering=false; preferSoftware=false;
   closeFiles();
 
   if(!('VideoDecoder' in window)){ setStatus('Browser senza WebCodecs — usa Chrome/Edge aggiornato'); return; }
@@ -338,7 +338,16 @@ function startDiagWatch(){
     if(!current || frames>0) return;
     if(vpkts===0)      setStatus('⏳ nessun video dal tablet — in attesa condivisione schermo…');
     else if(!cfgDone)  setStatus('⚠ video ricevuto ('+vpkts+' pacchetti) ma codec non inizializzato'+(lastCodec?' ['+lastCodec+']':''));
-    else               setStatus('⚠ '+vpkts+' pacchetti '+(lastMetaW&&lastMetaH?lastMetaW+'×'+lastMetaH+' ':'')+(lastCodec?lastCodec+' ':'')+'ma 0 fotogrammi: decoder/risoluzione non compatibili');
+    else {
+      // video che arriva ma non si decodifica: prova UNA volta il decoder software
+      if(!preferSoftware){
+        preferSoftware=true;
+        setStatus('decoder hardware non compatibile, provo software…');
+        newDecoder(); try{ sendCtl({t:'kf'}); }catch(_){}
+      } else {
+        setStatus('⚠ '+vpkts+' pacchetti '+(lastMetaW&&lastMetaH?lastMetaW+'×'+lastMetaH+' ':'')+(lastCodec?lastCodec+' ':'')+'ma 0 fotogrammi: decoder/risoluzione non compatibili');
+      }
+    }
     startDiagWatch();
   }, 3500);
 }
@@ -387,11 +396,12 @@ function scanNals(buf){
 async function ensureConfig(sps){
   if(cfgDone||configuring) return; configuring=true;
   const h=n=>n.toString(16).padStart(2,'0');
+  const hw = preferSoftware ? 'prefer-software' : 'no-preference';
   let codec='avc1.'+h(sps[1])+h(sps[2])+h(sps[3]); lastCodec=codec;
-  let sup=await VideoDecoder.isConfigSupported({codec,optimizeForLatency:true}).catch(()=>({supported:false}));
-  if(!sup.supported){ codec='avc1.42E01E'; lastCodec=codec; sup=await VideoDecoder.isConfigSupported({codec,optimizeForLatency:true}).catch(()=>({supported:false})); }
+  let sup=await VideoDecoder.isConfigSupported({codec,optimizeForLatency:true,hardwareAcceleration:hw}).catch(()=>({supported:false}));
+  if(!sup.supported){ codec='avc1.42E01E'; lastCodec=codec; sup=await VideoDecoder.isConfigSupported({codec,optimizeForLatency:true,hardwareAcceleration:hw}).catch(()=>({supported:false})); }
   if(!sup.supported){ setStatus('codec H264 non supportato'); configuring=false; return; }
-  try{ decoder.configure(sup.config||{codec,optimizeForLatency:true}); cfgDone=true; startedKey=false; sendCtl({t:'kf'}); }
+  try{ decoder.configure(sup.config||{codec,optimizeForLatency:true,hardwareAcceleration:hw}); cfgDone=true; startedKey=false; sendCtl({t:'kf'}); }
   catch(e){ setStatus('decoder: '+e.message); }
   configuring=false;
 }
