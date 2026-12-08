@@ -173,3 +173,16 @@ html,body{overscroll-behavior:none}
 
 /* il pannello file resta sopra le barre in sovrimpressione */
 #filePanel{z-index:40}
+
+/* comandi sempre visibili sulla sinistra (non si nascondono con la barra) */
+#sideCtl{position:absolute;left:0;top:50%;transform:translateY(-50%);z-index:15;
+  display:flex;flex-direction:column;gap:8px;padding:8px 8px 8px 6px;
+  background:rgba(11,15,20,.55);border-radius:0 14px 14px 0;
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#sideCtl button{width:46px;height:46px;border-radius:12px;background:rgba(255,255,255,.14);
+  color:#fff;font-size:18px;line-height:1;border:1px solid rgba(255,255,255,.22);padding:0}
+#sideCtl button:active{background:rgba(255,255,255,.32)}
+#session:not(.immersive) #sideCtl{left:0}
+@media(max-width:620px){
+  #sideCtl button{width:42px;height:42px;font-size:17px}
+}

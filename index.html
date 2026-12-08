@@ -72,11 +72,13 @@
   <div id="stage">
     <canvas id="remote"></canvas>
     <div id="wait">Connessione…</div>
-  </div>
-  <div id="keys">
-    <button data-k="back">◀ Indietro</button>
-    <button data-k="home">⬤ Home</button>
-    <button data-k="recents">▣ Recenti</button>
+    <!-- comandi sempre visibili sulla sinistra -->
+    <div id="sideCtl">
+      <button data-k="back" title="Indietro">◀</button>
+      <button data-k="home" title="Home">⬤</button>
+      <button data-k="recents" title="Recenti">▣</button>
+      <button id="btnKbd" title="Mostra/nascondi tastiera">⌨</button>
+    </div>
   </div>
   <button id="hudToggle" title="Mostra/nascondi comandi">⌄</button>
 
@@ -161,7 +163,15 @@ async function boot(){
   if(data && data.session) showList(); else showLogin();
 }
 function showLogin(){ $('#loginCard').classList.remove('hidden'); $('#listCard').classList.add('hidden'); }
-function showList(){ $('#loginCard').classList.add('hidden'); $('#listCard').classList.remove('hidden'); loadDevices(); }
+let listTimer=null;
+function showList(){
+  $('#loginCard').classList.add('hidden'); $('#listCard').classList.remove('hidden'); loadDevices();
+  // auto-aggiornamento stato online/offline ogni 12s mentre la lista è visibile
+  clearInterval(listTimer);
+  listTimer = setInterval(() => {
+    if(!current && !$('#listCard').classList.contains('hidden')) loadDevices();
+  }, 12000);
+}
 
 $('#btnLogin').onclick = async () => {
   saveCfg();
@@ -177,7 +187,7 @@ $('#btnLogin').onclick = async () => {
 $('#btnLogout').onclick = async () => { try{ await sb.auth.signOut(); }catch(e){} showLogin(); };
 
 // ---------- lista dispositivi ----------
-function isOnline(d){ return d.last_seen && (Date.now() - new Date(d.last_seen).getTime() < 90000); }
+function isOnline(d){ return d.last_seen && (Date.now() - new Date(d.last_seen).getTime() < 120000); }
 let allDevices = [];
 async function loadDevices(){
   const { data, error } = await sb.from('devices').select('*').order('name');
@@ -277,13 +287,31 @@ function startSession(d){
   newDecoder();
   startDiagWatch();
 
-  const base = cfg('rr_relay', DEF.relayUrl).replace(/\/+$/,'');
-  const key  = cfg('rr_rkey', DEF.relayKey);
+  // endpoint in ordine: quello configurato/Cloudflare, poi duckdns come riserva.
+  // Se il primo fallisce (es. Cloudflare 521) prima di ricevere video, prova il successivo.
+  const primary = cfg('rr_relay', DEF.relayUrl).replace(/\/+$/,'');
+  relayList = [primary]; if(primary.indexOf('duckdns')<0) relayList.push('wss://renkoremote.duckdns.org');
+  relayIdx = 0; manualClose = false;
+  connectRelay(d);
+}
+
+let relayList=[], relayIdx=0, manualClose=false;
+function connectRelay(d){
+  const key = cfg('rr_rkey', DEF.relayKey);
+  const base = relayList[relayIdx];
+  setStatus('connessione' + (relayList.length>1 ? ' ('+(relayIdx+1)+'/'+relayList.length+')' : '') + '…');
+  try{ ws && ws.close(); }catch(_){}
   ws = new WebSocket(`${base}/?role=viewer&id=${encodeURIComponent(d.device_id)}&key=${encodeURIComponent(key)}`);
   ws.binaryType = 'arraybuffer';
   ws.onopen = () => { setStatus('in attesa del tablet…'); sendCtl({t:'kf'}); sendVMode(); };
-  ws.onclose = () => { clearTimeout(diagTimer); if(current) setStatus('connessione chiusa'); };
-  ws.onerror = () => setStatus('errore di rete');
+  ws.onerror = () => {};
+  ws.onclose = () => {
+    clearTimeout(diagTimer);
+    if(manualClose || !current) return;
+    // se non è ancora arrivato nessun frame, prova l'endpoint successivo
+    if(frames===0 && relayIdx < relayList.length-1){ relayIdx++; connectRelay(d); return; }
+    setStatus('connessione chiusa');
+  };
   ws.onmessage = ev => {
     if(typeof ev.data === 'string'){ const o=JSON.parse(ev.data); if((o.t||'').startsWith('f.')) onFileMsg(o); else onMeta(o); return; }
     onVideo(new Uint8Array(ev.data));
@@ -390,7 +418,8 @@ function bindCanvas(){
     else sendCtl({t:'tap',x:p.x,y:p.y}); down=null; };
   canvas.oncontextmenu = e => { e.preventDefault(); const p=relPos(e); sendCtl({t:'longpress',x:p.x,y:p.y}); };
 }
-document.querySelectorAll('#keys button').forEach(b => b.onclick = () => sendCtl({t:b.dataset.k}));
+document.querySelectorAll('#sideCtl button[data-k]').forEach(b => b.onclick = () => sendCtl({t:b.dataset.k}));
+$('#btnKbd').onclick = () => sendCtl({t:'keyboard'});
 $('#vmode').onchange = sendVMode;
 function sendVMode(){ localStorage.setItem('rr_vmode',$('#vmode').value); sendCtl({t:'vmode',mode:$('#vmode').value}); }
 
@@ -407,6 +436,7 @@ function saveLog(b64){
 $('#btnDisc').onclick = () => endSession();
 function endSession(){
   current=null;
+  manualClose=true;
   clearTimeout(hudTimer);
   try{ ws&&ws.close(); }catch(e){} ws=null;
   try{ decoder&&decoder.state!=='closed'&&decoder.close(); }catch(e){} decoder=null;
@@ -492,12 +522,15 @@ async function pcToDev(name){
     const fh = await pcDir.getFileHandle(name); const file = await fh.getFile();
     fpStatus('invio '+name+' al tablet…');
     sendCtl({t:'f.put_begin', path:devPath, name});
-    const buf = new Uint8Array(await file.arrayBuffer()); const CH=48*1024;
+    const buf = new Uint8Array(await file.arrayBuffer()); const CH=48*1024; const total=buf.length||1;
     for(let i=0;i<buf.length;i+=CH){
       sendCtl({t:'f.chunk', d:bytesToB64(buf.subarray(i,i+CH))});
+      const sent=Math.min(i+CH,total); const pct=Math.round(sent/total*100);
+      fpStatus('invio '+name+' — '+pct+'% ('+human(sent)+'/'+human(total)+')');
       if(ws.bufferedAmount>4_000_000) await new Promise(r=>setTimeout(r,20));
     }
     sendCtl({t:'f.put_end'});
+    fpStatus('invio '+name+' — 100% completato, scrittura sul tablet…');
   }catch(e){ fpStatus('errore invio: '+e.message); }
 }
 
