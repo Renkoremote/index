@@ -58,6 +58,7 @@
       <option value="quality">Qualità</option>
     </select>
     <button class="ghost" id="btnFiles" title="File">📁 File</button>
+    <button class="ghost" id="btnLog" title="Scarica log diagnostico del tablet">🪵 Log</button>
     <button class="ghost" id="btnDisc">✕ Disconnetti</button>
   </div>
   <div id="stage">
@@ -306,6 +307,7 @@ function onMeta(m){
   else if(m.t==='offline'){ setStatus('🔴 tablet offline'); }
   else if(m.t==='wait'){ setStatus('⏳ '+(m.m||'avvio condivisione schermo sul tablet…')); }
   else if(m.t==='jpg'){ drawJpeg(m); }
+  else if(m.t==='logdata'){ saveLog(m.d); }
   else if(m.t==='encerr'){ setStatus('errore cattura: '+(m.m||'')); }
 }
 
@@ -367,6 +369,16 @@ document.querySelectorAll('#keys button').forEach(b => b.onclick = () => sendCtl
 $('#vmode').onchange = sendVMode;
 function sendVMode(){ localStorage.setItem('rr_vmode',$('#vmode').value); sendCtl({t:'vmode',mode:$('#vmode').value}); }
 
+$('#btnLog').onclick = () => { if(ws&&ws.readyState===1){ sendCtl({t:'getlog'}); setStatus('richiesto log al tablet…'); } };
+function saveLog(b64){
+  let txt='(vuoto)';
+  try{ txt=decodeURIComponent(escape(atob(b64||''))); }catch(_){ try{ txt=atob(b64||''); }catch(__){} }
+  const blob=new Blob([txt],{type:'text/plain'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='renko-log.txt'; document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1000);
+  setStatus('log scaricato');
+}
 $('#btnDisc').onclick = () => endSession();
 function endSession(){
   current=null;
