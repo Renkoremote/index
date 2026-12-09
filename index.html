@@ -621,7 +621,10 @@ $('#pcOpen').onclick = async () => {
     if(pcDir.requestPermission){ try{ await pcDir.requestPermission({ mode:'readwrite' }); }catch(_){} }
     pcStack=[]; renderPc();
   }
-  catch(e){ /* annullato */ }
+  catch(e){
+    if(e && e.name==='AbortError') return;   // l'utente ha annullato la scelta
+    fpStatus('Impossibile aprire la cartella: '+((e&&e.message)||e)+'. Alcune cartelle di sistema (es. Download) sono bloccate dal browser: usa l\'app Windows o scegli una sottocartella.');
+  }
 };
 $('#pcUp').onclick = () => { if(pcStack.length){ pcDir = pcStack.pop(); renderPc(); } };
 async function renderPc(){
