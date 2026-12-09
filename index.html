@@ -82,6 +82,18 @@
   </div>
   <button id="hudToggle" title="Mostra/nascondi comandi">⌄</button>
 
+  <!-- tastiera: scrivi dal PC (fisica + virtuale) sul campo a fuoco del tablet -->
+  <div id="textBar" class="hidden">
+    <div id="txtRow">
+      <input id="txtIn" type="text" placeholder="Scrivi qui o usa la tastiera sotto…" autocomplete="off" spellcheck="false">
+      <button id="txtSend" title="Sostituisci il campo con questo testo">Invia</button>
+      <button id="txtClear" title="Svuota il campo">Svuota</button>
+      <button id="txtIme" title="Mostra/nascondi tastiera del tablet">Tab</button>
+      <button id="txtClose" title="Chiudi tastiera">✕</button>
+    </div>
+    <div id="vkbd"><!-- tastiera virtuale generata via JS --></div>
+  </div>
+
   <!-- pannello file (due colonne: PC | Tablet) -->
   <div id="filePanel" class="hidden">
     <div class="fp-head">
@@ -370,6 +382,7 @@ function onMeta(m){
   else if(m.t==='wait'){ setStatus('⏳ '+(m.m||'avvio condivisione schermo sul tablet…')); }
   else if(m.t==='jpg'){ drawJpeg(m); }
   else if(m.t==='logdata'){ saveLog(m.d); }
+  else if(m.t==='fieldtext'){ onFieldText(m); }
   else if(m.t==='encerr'){ setStatus('errore cattura: '+(m.m||'')); }
 }
 
@@ -429,7 +442,89 @@ function bindCanvas(){
   canvas.oncontextmenu = e => { e.preventDefault(); const p=relPos(e); sendCtl({t:'longpress',x:p.x,y:p.y}); };
 }
 document.querySelectorAll('#sideCtl button[data-k]').forEach(b => b.onclick = () => sendCtl({t:b.dataset.k}));
-$('#btnKbd').onclick = () => sendCtl({t:'keyboard'});
+// ===== Tastiera (⌨): tastiera fisica del PC + tastiera virtuale, scrivono sul campo a fuoco del tablet =====
+const textBar = $('#textBar'), txtIn = $('#txtIn');
+let kbdShift = false, kbdSym = false;
+function kbdOpen(){ return !textBar.classList.contains('hidden'); }
+function openKbd(){
+  textBar.classList.remove('hidden');
+  sendCtl({t:'getfield'});           // precarica il contenuto del campo a fuoco nella casella
+}
+function toggleKbd(){ if(kbdOpen()) textBar.classList.add('hidden'); else openKbd(); }
+function onFieldText(m){ if(m.ok){ txtIn.value = m.s || ''; } }
+
+// invio caratteri al tablet (append carattere per carattere -> ordine garantito lato app)
+function kType(ch){ sendCtl({t:'apptext', s: ch}); txtIn.value += ch; }
+function kBksp(){ sendCtl({t:'bksp'}); txtIn.value = txtIn.value.slice(0,-1); }
+
+// --- tastiera virtuale ---
+const KB_LETTERS = [
+  ['q','w','e','r','t','y','u','i','o','p'],
+  ['a','s','d','f','g','h','j','k','l'],
+  ['⇧','z','x','c','v','b','n','m','⌫'],
+  ['?123',' ','.','↵']
+];
+const KB_SYMBOLS = [
+  ['1','2','3','4','5','6','7','8','9','0'],
+  ['@','#','€','_','&','-','+','(',')'],
+  ['=*','!','"',"'",':',';','/','?','⌫'],
+  ['ABC',' ',',','↵']
+];
+function buildKbd(){
+  const vk = $('#vkbd'); vk.innerHTML='';
+  const rows = kbdSym ? KB_SYMBOLS : KB_LETTERS;
+  rows.forEach(row => {
+    const r = document.createElement('div'); r.className='vk-row';
+    row.forEach(k => {
+      const b = document.createElement('button'); b.className='vk-key'; b.type='button';
+      if(k===' '){ b.classList.add('vk-space'); b.textContent='spazio'; }
+      else if(k==='⇧'){ b.classList.add('vk-wide'); b.textContent='⇧'; if(kbdShift) b.classList.add('vk-on'); }
+      else if(k==='⌫'){ b.classList.add('vk-wide'); b.textContent='⌫'; }
+      else if(k==='?123'||k==='ABC'||k==='=*'){ b.classList.add('vk-wide'); b.textContent=k; }
+      else if(k==='↵'){ b.classList.add('vk-wide'); b.textContent='↵'; }
+      else b.textContent = kbdShift ? k.toUpperCase() : k;
+      b.onclick = () => vkPress(k);
+      r.appendChild(b);
+    });
+    vk.appendChild(r);
+  });
+}
+function vkPress(k){
+  if(k==='⇧'){ kbdShift=!kbdShift; buildKbd(); return; }
+  if(k==='⌫'){ kBksp(); return; }
+  if(k==='?123'){ kbdSym=true; buildKbd(); return; }
+  if(k==='ABC'){ kbdSym=false; buildKbd(); return; }
+  if(k==='=*'){ return; } // placeholder livello extra, per ora ignorato
+  if(k==='↵'){ sendCtl({t:'apptext', s:'\n'}); return; }
+  if(k===' '){ kType(' '); return; }
+  kType(kbdShift ? k.toUpperCase() : k);
+  if(kbdShift){ kbdShift=false; buildKbd(); } // shift singolo
+}
+buildKbd();
+
+$('#btnKbd').onclick = toggleKbd;
+$('#txtSend').onclick = () => sendCtl({t:'text', s: txtIn.value});
+$('#txtClear').onclick = () => { txtIn.value=''; sendCtl({t:'text', s:''}); };
+$('#txtIme').onclick = () => sendCtl({t:'keyboard'});
+$('#txtClose').onclick = () => textBar.classList.add('hidden');
+// la casella: scrive l'intero contenuto quando premi Invio o Invia (non vogliamo che intercetti i tasti globali)
+txtIn.addEventListener('keydown', e => {
+  e.stopPropagation();
+  if(e.key==='Enter'){ e.preventDefault(); sendCtl({t:'text', s: txtIn.value}); }
+});
+
+// --- tastiera fisica del PC: catturata quando la tastiera (⌨) è aperta e non stai scrivendo nella casella ---
+document.addEventListener('keydown', e => {
+  if(!kbdOpen()) return;                       // solo con tastiera aperta
+  if(e.target===txtIn) return;                  // nella casella: comportamento normale
+  const tag = (e.target.tagName||'').toLowerCase();
+  if(tag==='input'||tag==='textarea') return;   // non rubare ad altri campi (es. lista dispositivi)
+  if(e.ctrlKey||e.metaKey||e.altKey) return;    // lascia passare le scorciatoie
+  if(e.key==='Backspace'){ e.preventDefault(); kBksp(); return; }
+  if(e.key==='Enter'){ e.preventDefault(); sendCtl({t:'apptext', s:'\n'}); return; }
+  if(e.key==='Tab'||e.key==='Escape') return;
+  if(e.key.length===1){ e.preventDefault(); kType(e.key); }  // carattere stampabile (già con maiuscole/simboli del PC)
+});
 $('#vmode').onchange = sendVMode;
 function sendVMode(){ localStorage.setItem('rr_vmode',$('#vmode').value); sendCtl({t:'vmode',mode:$('#vmode').value}); }
 

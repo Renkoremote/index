@@ -183,6 +183,33 @@ html,body{overscroll-behavior:none}
   color:#fff;font-size:18px;line-height:1;border:1px solid rgba(255,255,255,.22);padding:0}
 #sideCtl button:active{background:rgba(255,255,255,.32)}
 #session:not(.immersive) #sideCtl{left:0}
+
+/* tastiera (scrivi dal PC: fisica + virtuale) */
+#textBar{position:absolute;left:0;right:0;bottom:0;z-index:45;
+  display:flex;flex-direction:column;gap:6px;
+  padding:8px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
+  background:rgba(11,15,20,.95);border-top:1px solid rgba(255,255,255,.14);
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#textBar.hidden{display:none}
+#txtRow{display:flex;gap:6px;align-items:center}
+#textBar #txtIn{flex:1;min-width:0;height:40px;border-radius:10px;border:1px solid rgba(255,255,255,.22);
+  background:rgba(255,255,255,.08);color:#fff;font-size:16px;padding:0 12px}
+#txtRow button{height:40px;padding:0 12px;border-radius:10px;background:rgba(255,255,255,.14);
+  color:#fff;font-size:15px;border:1px solid rgba(255,255,255,.22);white-space:nowrap}
+#txtRow button:active{background:rgba(255,255,255,.32)}
+#txtRow #txtSend{background:#2563eb;border-color:#2563eb}
+/* tastiera virtuale */
+#vkbd{display:flex;flex-direction:column;gap:5px}
+.vk-row{display:flex;gap:5px;justify-content:center}
+.vk-key{flex:1;height:44px;min-width:0;border-radius:8px;background:rgba(255,255,255,.16);
+  color:#fff;font-size:17px;border:1px solid rgba(255,255,255,.18);padding:0}
+.vk-key:active{background:rgba(255,255,255,.34)}
+.vk-key.vk-wide{flex:1.5}
+.vk-key.vk-space{flex:5}
+.vk-key.vk-on{background:#2563eb;border-color:#2563eb}
 @media(max-width:620px){
   #sideCtl button{width:42px;height:42px;font-size:17px}
+  #txtRow #txtIme{display:none}
+  #txtRow button{padding:0 10px;font-size:14px}
+  .vk-key{height:40px;font-size:16px}
 }
