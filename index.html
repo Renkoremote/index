@@ -87,6 +87,7 @@
     <div id="txtRow">
       <input id="txtIn" type="text" placeholder="Scrivi qui o usa la tastiera sotto…" autocomplete="off" spellcheck="false">
       <button id="txtSend" title="Sostituisci il campo con questo testo">Invia</button>
+      <button id="txtEnter" title="Invio / conferma">⏎ Invio</button>
       <button id="txtClear" title="Svuota il campo">Svuota</button>
       <button id="txtIme" title="Mostra/nascondi tastiera del tablet">Tab</button>
       <button id="txtClose" title="Chiudi tastiera">✕</button>
@@ -500,7 +501,7 @@ function vkPress(k){
   if(k==='→'){ kCur('r'); return; }
   if(k==='↑'){ kCur('home'); return; }
   if(k==='↓'){ kCur('end'); return; }
-  if(k==='↵'){ kType('\n'); return; }
+  if(k==='↵'){ sendCtl({t:'enter'}); return; }
   if(k===' '){ kType(' '); return; }
   kType(kbdShift ? k.toUpperCase() : k);
   if(kbdShift){ kbdShift=false; buildKbd(); } // shift singolo
@@ -509,6 +510,7 @@ buildKbd();
 
 $('#btnKbd').onclick = toggleKbd;
 $('#txtSend').onclick = () => sendCtl({t:'text', s: txtIn.value});
+$('#txtEnter').onclick = () => sendCtl({t:'enter'});
 $('#txtClear').onclick = () => { txtIn.value=''; sendCtl({t:'text', s:''}); };
 $('#txtIme').onclick = () => sendCtl({t:'keyboard'});
 $('#txtClose').onclick = () => textBar.classList.add('hidden');
@@ -526,7 +528,7 @@ document.addEventListener('keydown', e => {
   if(tag==='input'||tag==='textarea') return;   // non rubare ad altri campi (es. lista dispositivi)
   if(e.ctrlKey||e.metaKey||e.altKey) return;    // lascia passare le scorciatoie
   if(e.key==='Backspace'){ e.preventDefault(); kBksp(); return; }
-  if(e.key==='Enter'){ e.preventDefault(); kType('\n'); return; }
+  if(e.key==='Enter'){ e.preventDefault(); sendCtl({t:'enter'}); return; }
   if(e.key==='ArrowLeft'){ e.preventDefault(); kCur('l'); return; }
   if(e.key==='ArrowRight'){ e.preventDefault(); kCur('r'); return; }
   if(e.key==='ArrowUp'){ e.preventDefault(); kCur('home'); return; }
