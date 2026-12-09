@@ -520,13 +520,13 @@ txtIn.addEventListener('keydown', e => {
   if(e.key==='Enter'){ e.preventDefault(); sendCtl({t:'text', s: txtIn.value}); }
 });
 
-// --- tastiera fisica del PC: catturata quando la tastiera (⌨) è aperta e non stai scrivendo nella casella ---
+// --- tastiera fisica del PC: diretta sul tablet SEMPRE quando sei collegato (stile AnyDesk) ---
 document.addEventListener('keydown', e => {
-  if(!kbdOpen()) return;                       // solo con tastiera aperta
-  if(e.target===txtIn) return;                  // nella casella: comportamento normale
-  const tag = (e.target.tagName||'').toLowerCase();
-  if(tag==='input'||tag==='textarea') return;   // non rubare ad altri campi (es. lista dispositivi)
-  if(e.ctrlKey||e.metaKey||e.altKey) return;    // lascia passare le scorciatoie
+  if(!(ws && ws.readyState===1)) return;         // solo quando collegato a un tablet
+  const el = e.target;
+  const tag = (el && el.tagName ? el.tagName.toLowerCase() : '');
+  if(tag==='input' || tag==='textarea' || (el && el.isContentEditable)) return; // nelle caselle del viewer: normale
+  if(e.ctrlKey||e.metaKey||e.altKey) return;     // lascia passare le scorciatoie
   if(e.key==='Backspace'){ e.preventDefault(); kBksp(); return; }
   if(e.key==='Enter'){ e.preventDefault(); sendCtl({t:'enter'}); return; }
   if(e.key==='ArrowLeft'){ e.preventDefault(); kCur('l'); return; }
