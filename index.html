@@ -453,22 +453,23 @@ function openKbd(){
 function toggleKbd(){ if(kbdOpen()) textBar.classList.add('hidden'); else openKbd(); }
 function onFieldText(m){ if(m.ok){ txtIn.value = m.s || ''; } }
 
-// invio caratteri al tablet (append carattere per carattere -> ordine garantito lato app)
-function kType(ch){ sendCtl({t:'apptext', s: ch}); txtIn.value += ch; }
-function kBksp(){ sendCtl({t:'bksp'}); txtIn.value = txtIn.value.slice(0,-1); }
+// invio al tablet: inserisce nel punto del cursore (editing vero con le frecce)
+function kType(ch){ sendCtl({t:'ins', s: ch}); }
+function kBksp(){ sendCtl({t:'bksp'}); }
+function kCur(d){ sendCtl({t:'cur', d}); }
 
 // --- tastiera virtuale ---
 const KB_LETTERS = [
   ['q','w','e','r','t','y','u','i','o','p'],
   ['a','s','d','f','g','h','j','k','l'],
   ['⇧','z','x','c','v','b','n','m','⌫'],
-  ['?123',' ','.','↵']
+  ['?123','←','↑','↓','→',' ','.','↵']
 ];
 const KB_SYMBOLS = [
   ['1','2','3','4','5','6','7','8','9','0'],
   ['@','#','€','_','&','-','+','(',')'],
-  ['=*','!','"',"'",':',';','/','?','⌫'],
-  ['ABC',' ',',','↵']
+  ['ABC','!','"',"'",':',';','/','?','⌫'],
+  ['123','←','↑','↓','→',' ',',','↵']
 ];
 function buildKbd(){
   const vk = $('#vkbd'); vk.innerHTML='';
@@ -480,7 +481,8 @@ function buildKbd(){
       if(k===' '){ b.classList.add('vk-space'); b.textContent='spazio'; }
       else if(k==='⇧'){ b.classList.add('vk-wide'); b.textContent='⇧'; if(kbdShift) b.classList.add('vk-on'); }
       else if(k==='⌫'){ b.classList.add('vk-wide'); b.textContent='⌫'; }
-      else if(k==='?123'||k==='ABC'||k==='=*'){ b.classList.add('vk-wide'); b.textContent=k; }
+      else if(k==='?123'||k==='ABC'||k==='123'){ b.classList.add('vk-wide'); b.textContent=k; }
+      else if(k==='←'||k==='→'||k==='↑'||k==='↓'){ b.classList.add('vk-arrow'); b.textContent=k; }
       else if(k==='↵'){ b.classList.add('vk-wide'); b.textContent='↵'; }
       else b.textContent = kbdShift ? k.toUpperCase() : k;
       b.onclick = () => vkPress(k);
@@ -492,10 +494,13 @@ function buildKbd(){
 function vkPress(k){
   if(k==='⇧'){ kbdShift=!kbdShift; buildKbd(); return; }
   if(k==='⌫'){ kBksp(); return; }
-  if(k==='?123'){ kbdSym=true; buildKbd(); return; }
+  if(k==='?123'||k==='123'){ kbdSym=true; buildKbd(); return; }
   if(k==='ABC'){ kbdSym=false; buildKbd(); return; }
-  if(k==='=*'){ return; } // placeholder livello extra, per ora ignorato
-  if(k==='↵'){ sendCtl({t:'apptext', s:'\n'}); return; }
+  if(k==='←'){ kCur('l'); return; }
+  if(k==='→'){ kCur('r'); return; }
+  if(k==='↑'){ kCur('home'); return; }
+  if(k==='↓'){ kCur('end'); return; }
+  if(k==='↵'){ kType('\n'); return; }
   if(k===' '){ kType(' '); return; }
   kType(kbdShift ? k.toUpperCase() : k);
   if(kbdShift){ kbdShift=false; buildKbd(); } // shift singolo
@@ -521,7 +526,11 @@ document.addEventListener('keydown', e => {
   if(tag==='input'||tag==='textarea') return;   // non rubare ad altri campi (es. lista dispositivi)
   if(e.ctrlKey||e.metaKey||e.altKey) return;    // lascia passare le scorciatoie
   if(e.key==='Backspace'){ e.preventDefault(); kBksp(); return; }
-  if(e.key==='Enter'){ e.preventDefault(); sendCtl({t:'apptext', s:'\n'}); return; }
+  if(e.key==='Enter'){ e.preventDefault(); kType('\n'); return; }
+  if(e.key==='ArrowLeft'){ e.preventDefault(); kCur('l'); return; }
+  if(e.key==='ArrowRight'){ e.preventDefault(); kCur('r'); return; }
+  if(e.key==='ArrowUp'){ e.preventDefault(); kCur('home'); return; }
+  if(e.key==='ArrowDown'){ e.preventDefault(); kCur('end'); return; }
   if(e.key==='Tab'||e.key==='Escape') return;
   if(e.key.length===1){ e.preventDefault(); kType(e.key); }  // carattere stampabile (già con maiuscole/simboli del PC)
 });

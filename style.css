@@ -191,25 +191,28 @@ html,body{overscroll-behavior:none}
   background:rgba(11,15,20,.95);border-top:1px solid rgba(255,255,255,.14);
   backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 #textBar.hidden{display:none}
+/* riga testo + tastiera: compatte e centrate (non stirate su schermi larghi) */
+#txtRow,#vkbd{max-width:560px;margin:0 auto;width:100%}
 #txtRow{display:flex;gap:6px;align-items:center}
-#textBar #txtIn{flex:1;min-width:0;height:40px;border-radius:10px;border:1px solid rgba(255,255,255,.22);
-  background:rgba(255,255,255,.08);color:#fff;font-size:16px;padding:0 12px}
-#txtRow button{height:40px;padding:0 12px;border-radius:10px;background:rgba(255,255,255,.14);
-  color:#fff;font-size:15px;border:1px solid rgba(255,255,255,.22);white-space:nowrap}
+#textBar #txtIn{flex:1;min-width:0;height:38px;border-radius:9px;border:1px solid rgba(255,255,255,.22);
+  background:rgba(255,255,255,.08);color:#fff;font-size:15px;padding:0 10px}
+#txtRow button{height:38px;padding:0 10px;border-radius:9px;background:rgba(255,255,255,.14);
+  color:#fff;font-size:14px;border:1px solid rgba(255,255,255,.22);white-space:nowrap}
 #txtRow button:active{background:rgba(255,255,255,.32)}
 #txtRow #txtSend{background:#2563eb;border-color:#2563eb}
-/* tastiera virtuale */
-#vkbd{display:flex;flex-direction:column;gap:5px}
-.vk-row{display:flex;gap:5px;justify-content:center}
-.vk-key{flex:1;height:44px;min-width:0;border-radius:8px;background:rgba(255,255,255,.16);
-  color:#fff;font-size:17px;border:1px solid rgba(255,255,255,.18);padding:0}
+/* tastiera virtuale (tasti tozzi, altezza contenuta) */
+#vkbd{display:flex;flex-direction:column;gap:4px}
+.vk-row{display:flex;gap:4px;justify-content:center}
+.vk-key{flex:1;height:38px;min-width:0;border-radius:7px;background:rgba(255,255,255,.16);
+  color:#fff;font-size:15px;border:1px solid rgba(255,255,255,.18);padding:0}
 .vk-key:active{background:rgba(255,255,255,.34)}
-.vk-key.vk-wide{flex:1.5}
-.vk-key.vk-space{flex:5}
+.vk-key.vk-wide{flex:1.3}
+.vk-key.vk-arrow{flex:.8;background:rgba(255,255,255,.22);font-size:16px}
+.vk-key.vk-space{flex:4}
 .vk-key.vk-on{background:#2563eb;border-color:#2563eb}
 @media(max-width:620px){
   #sideCtl button{width:42px;height:42px;font-size:17px}
   #txtRow #txtIme{display:none}
-  #txtRow button{padding:0 10px;font-size:14px}
-  .vk-key{height:40px;font-size:16px}
+  #txtRow button{padding:0 8px;font-size:13px}
+  .vk-key{height:36px;font-size:14px}
 }
