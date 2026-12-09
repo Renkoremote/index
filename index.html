@@ -508,7 +508,13 @@ async function deliverDownload(name, parts){
 let pcDir=null, pcStack=[];
 $('#pcOpen').onclick = async () => {
   if(!window.showDirectoryPicker){ fpStatus('Il browser non supporta l\'apertura cartelle (usa Chrome/Edge)'); return; }
-  try{ pcDir = await window.showDirectoryPicker(); pcStack=[]; renderPc(); }
+  try{
+    // apri in LETTURA+SCRITTURA e concedi subito il permesso (dentro il click),
+    // così la scrittura dei file scaricati dal tablet non chiede permessi in modo asincrono
+    pcDir = await window.showDirectoryPicker({ mode:'readwrite', id:'renko-pc' });
+    if(pcDir.requestPermission){ try{ await pcDir.requestPermission({ mode:'readwrite' }); }catch(_){} }
+    pcStack=[]; renderPc();
+  }
   catch(e){ /* annullato */ }
 };
 $('#pcUp').onclick = () => { if(pcStack.length){ pcDir = pcStack.pop(); renderPc(); } };
