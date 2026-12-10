@@ -74,6 +74,8 @@ label{font-size:12px;color:var(--dim);display:block;margin:10px 0 4px}
 #vmode option{color:#15202b}
 #stage{flex:1;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
 #remote{max-width:100%;max-height:100%;background:#000}
+/* Ultra reattiva: niente smoothing, pixel netti tipo VHS (il frame è a bassa risoluzione) */
+#remote.pixel{image-rendering:pixelated;image-rendering:crisp-edges;-ms-interpolation-mode:nearest-neighbor}
 #wait{position:absolute;color:#9aa7b4;font-size:14px}
 #keys{display:flex;gap:8px;justify-content:center;padding:8px;background:#0b0f14}
 #keys button{background:#1b2530;color:#fff}

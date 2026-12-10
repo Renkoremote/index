@@ -298,7 +298,7 @@ function startSession(d){
   $('#session').classList.add('immersive'); showHud();
   $('#sName').textContent = d.name || d.device_id;
   $('#wait').style.display=''; setStatus('connessione…');
-  canvas = $('#remote'); ctx = canvas.getContext('2d'); bindCanvas();
+  canvas = $('#remote'); ctx = canvas.getContext('2d'); bindCanvas(); if(typeof applyPixel==='function') applyPixel();
   frames=0; cfgDone=false; configuring=false; startedKey=false; ts=0;
   vpkts=0; lastCodec=''; lastMetaW=0; lastMetaH=0; recovering=false; preferSoftware=false;
   closeFiles();
@@ -608,7 +608,9 @@ document.addEventListener('keydown', e => {
   if(e.key.length===1){ e.preventDefault(); kType(e.key); }  // carattere stampabile (già con maiuscole/simboli del PC)
 });
 $('#vmode').onchange = sendVMode;
-function sendVMode(){ localStorage.setItem('rr_vmode',$('#vmode').value); sendCtl({t:'vmode',mode:$('#vmode').value}); }
+function applyPixel(){ const u = $('#vmode').value==='ultra'; if(canvas) canvas.classList.toggle('pixel', u); try{ if(ctx) ctx.imageSmoothingEnabled = !u; }catch(_){}
+}
+function sendVMode(){ localStorage.setItem('rr_vmode',$('#vmode').value); applyPixel(); sendCtl({t:'vmode',mode:$('#vmode').value}); }
 
 $('#btnLog').onclick = () => { if(ws&&ws.readyState===1){ sendCtl({t:'getlog'}); setStatus('richiesto log al tablet…'); } };
 function saveLog(b64){
