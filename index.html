@@ -101,7 +101,14 @@
   <div id="filePanel" class="hidden">
     <div class="fp-head">
       <span>Trasferimento file</span>
-      <button class="ghost" id="fpClose">✕ Chiudi</button>
+      <label style="margin-left:auto;font-size:13px;opacity:.85">Ordina:
+        <select id="fpSort" style="margin-left:6px">
+          <option value="name">Nome (A→Z)</option>
+          <option value="date">Data (recenti prima)</option>
+          <option value="size">Dimensione</option>
+        </select>
+      </label>
+      <button class="ghost" id="fpClose" style="margin-left:10px">✕ Chiudi</button>
     </div>
     <div class="fp-body">
       <div class="fp-col">
@@ -666,17 +673,31 @@ function onFileMsg(o){
     case 'f.put_ok': fpStatus('✓ caricato sul dispositivo'); sendCtl({t:'f.ls',path:devPath}); break;
   }
 }
+let fileSort = (function(){ try{ return localStorage.getItem('rr_fsort')||'name'; }catch(_){ return 'name'; } })();
+function fdate(ms){ if(!ms) return ''; const d=new Date(ms); const p=n=>('0'+n).slice(-2); return p(d.getDate())+'/'+p(d.getMonth()+1)+'/'+String(d.getFullYear()).slice(-2)+' '+p(d.getHours())+':'+p(d.getMinutes()); }
+function sortEntries(arr){
+  return (arr||[]).slice().sort((a,b)=>{
+    if(!!a.d!==!!b.d) return a.d?-1:1;            // cartelle sempre prima
+    if(fileSort==='date') return (b.m||0)-(a.m||0); // più recenti prima
+    if(fileSort==='size') return (b.s||0)-(a.s||0); // più grandi prima
+    return (a.n||'').localeCompare(b.n||'');         // nome
+  });
+}
+let devEntries=[];
 function renderDev(entries){
+  if(entries) devEntries = entries;
   let html='';
-  for(const e of entries){
-    const full = devPath.replace(/\/$/,'')+'/'+e.n;
-    if(e.d) html += `<div class="frow" data-dir="${esc(full)}"><span class="ic">📁</span><span class="nm">${esc(e.n)}</span></div>`;
-    else html += `<div class="frow"><span class="ic">📄</span><span class="nm">${esc(e.n)}</span><span class="sz">${human(e.s)}</span><button class="act" data-get="${esc(full)}" data-nm="${esc(e.n)}">← PC</button></div>`;
+  for(const e of sortEntries(devEntries)){
+    const full = devPath.replace(/\/$/,'')+'/'+e.n; const dt=fdate(e.m);
+    if(e.d) html += `<div class="frow" data-dir="${esc(full)}"><span class="ic">📁</span><span class="nm">${esc(e.n)}</span><span class="dt">${dt}</span></div>`;
+    else html += `<div class="frow"><span class="ic">📄</span><span class="nm">${esc(e.n)}</span><span class="dt">${dt}</span><span class="sz">${human(e.s)}</span><button class="act" data-get="${esc(full)}" data-nm="${esc(e.n)}">← PC</button></div>`;
   }
   const list=$('#devList'); list.innerHTML = html || '<div class="empty">Cartella vuota</div>';
   list.querySelectorAll('.frow[data-dir]').forEach(r => r.onclick = () => sendCtl({t:'f.ls',path:r.dataset.dir}));
   list.querySelectorAll('.act[data-get]').forEach(b => b.onclick = () => { dl=null; dlName=b.dataset.nm; sendCtl({t:'f.get',path:b.dataset.get}); });
 }
+$('#fpSort').value = fileSort;
+$('#fpSort').onchange = () => { fileSort=$('#fpSort').value; try{localStorage.setItem('rr_fsort',fileSort);}catch(_){}; renderDev(); renderPc(); };
 let dlName='';
 async function deliverDownload(name, parts){
   if(pcDir){ // scrivi nella cartella PC aperta
@@ -709,13 +730,20 @@ $('#pcUp').onclick = () => { if(pcStack.length){ pcDir = pcStack.pop(); renderPc
 async function renderPc(){
   if(!pcDir){ $('#pcList').innerHTML='<div class="empty">Apri una cartella del PC (es. Desktop)</div>'; $('#pcPath').textContent='—'; return; }
   $('#pcPath').textContent = pcDir.name;
-  const dirs=[], files=[];
-  try{ for await (const [n,h] of pcDir.entries()){ (h.kind==='directory'?dirs:files).push([n,h]); } }
+  const items=[];
+  try{
+    for await (const [n,h] of pcDir.entries()){
+      if(h.kind==='directory'){ items.push({n, d:true, s:0, m:0}); }
+      else { let s=0,m=0; try{ const f=await h.getFile(); s=f.size; m=f.lastModified; }catch(_){}; items.push({n, d:false, s, m}); }
+    }
+  }
   catch(e){ $('#pcList').innerHTML='<div class="empty">Errore lettura cartella</div>'; return; }
-  dirs.sort((a,b)=>a[0].localeCompare(b[0])); files.sort((a,b)=>a[0].localeCompare(b[0]));
   let html='';
-  for(const [n] of dirs) html += `<div class="frow" data-pcdir="${esc(n)}"><span class="ic">📁</span><span class="nm">${esc(n)}</span></div>`;
-  for(const [n] of files) html += `<div class="frow"><span class="ic">📄</span><span class="nm">${esc(n)}</span><button class="act" data-pcput="${esc(n)}">→ Tablet</button></div>`;
+  for(const e of sortEntries(items)){
+    const dt=fdate(e.m);
+    if(e.d) html += `<div class="frow" data-pcdir="${esc(e.n)}"><span class="ic">📁</span><span class="nm">${esc(e.n)}</span><span class="dt">${dt}</span></div>`;
+    else html += `<div class="frow"><span class="ic">📄</span><span class="nm">${esc(e.n)}</span><span class="dt">${dt}</span><span class="sz">${human(e.s)}</span><button class="act" data-pcput="${esc(e.n)}">→ Tablet</button></div>`;
+  }
   const list=$('#pcList'); list.innerHTML = html || '<div class="empty">Cartella vuota</div>';
   list.querySelectorAll('.frow[data-pcdir]').forEach(r => r.onclick = async () => { pcStack.push(pcDir); pcDir = await pcDir.getDirectoryHandle(r.dataset.pcdir); renderPc(); });
   list.querySelectorAll('.act[data-pcput]').forEach(b => b.onclick = () => pcToDev(b.dataset.pcput));
