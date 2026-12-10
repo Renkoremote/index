@@ -638,7 +638,7 @@ function fpStatus(s){ $('#fpStatus').textContent=s; }
 
 $('#btnFiles').onclick = () => {
   const p=$('#filePanel'); p.classList.toggle('hidden');
-  if(!p.classList.contains('hidden')){ sendCtl({t:'f.ls',path:devPath}); fpStatus('caricamento tablet…'); }
+  if(!p.classList.contains('hidden')){ sendCtl({t:'f.ls',path:devPath}); fpStatus('caricamento…'); }
 };
 $('#fpClose').onclick = () => $('#filePanel').classList.add('hidden');
 function closeFiles(){ $('#filePanel').classList.add('hidden'); }
@@ -653,7 +653,7 @@ function onFileMsg(o){
     case 'f.get_begin': dl={ name:o.name, size:o.size, parts:[], got:0 }; fpStatus('scarico '+o.name+'…'); break;
     case 'f.chunk': if(dl){ const b=b64ToBytes(o.d); dl.parts.push(b); dl.got+=b.length; fpStatus('scarico '+dl.name+' '+human(dl.got)+'/'+human(dl.size)); } break;
     case 'f.get_end': if(dl){ deliverDownload(dl.name, dl.parts); dl=null; } break;
-    case 'f.put_ok': fpStatus('✓ caricato sul tablet'); sendCtl({t:'f.ls',path:devPath}); break;
+    case 'f.put_ok': fpStatus('✓ caricato sul dispositivo'); sendCtl({t:'f.ls',path:devPath}); break;
   }
 }
 function renderDev(entries){
@@ -711,10 +711,10 @@ async function renderPc(){
   list.querySelectorAll('.act[data-pcput]').forEach(b => b.onclick = () => pcToDev(b.dataset.pcput));
 }
 async function pcToDev(name){
-  if(!devPath){ fpStatus('apri prima una cartella sul tablet'); return; }
+  if(!devPath){ fpStatus('apri prima una cartella sul dispositivo'); return; }
   try{
     const fh = await pcDir.getFileHandle(name); const file = await fh.getFile();
-    fpStatus('invio '+name+' al tablet…');
+    fpStatus('invio '+name+' al dispositivo…');
     sendCtl({t:'f.put_begin', path:devPath, name});
     const buf = new Uint8Array(await file.arrayBuffer()); const CH=48*1024; const total=buf.length||1;
     for(let i=0;i<buf.length;i+=CH){
@@ -724,7 +724,7 @@ async function pcToDev(name){
       if(ws.bufferedAmount>4_000_000) await new Promise(r=>setTimeout(r,20));
     }
     sendCtl({t:'f.put_end'});
-    fpStatus('invio '+name+' — 100% completato, scrittura sul tablet…');
+    fpStatus('invio '+name+' — 100% completato, scrittura sul dispositivo…');
   }catch(e){ fpStatus('errore invio: '+e.message); }
 }
 
