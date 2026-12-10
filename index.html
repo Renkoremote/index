@@ -433,15 +433,22 @@ function onVideo(buf){
 // ---- controllo ----
 function sendCtl(o){ if(ws&&ws.readyState===1) ws.send(JSON.stringify(o)); }
 function relPos(ev){ const r=canvas.getBoundingClientRect(); return {x:(ev.clientX-r.left)/r.width, y:(ev.clientY-r.top)/r.height}; }
-let down=null, downT=0, moved=false;
+let down=null, downT=0, moved=false, lastMove=0;
 function bindCanvas(){
   canvas.onpointerdown = e => { down=relPos(e); downT=Date.now(); moved=false; try{canvas.setPointerCapture(e.pointerId);}catch(_){} };
-  canvas.onpointermove = e => { if(down){ const p=relPos(e); if(Math.hypot(p.x-down.x,p.y-down.y)>0.01) moved=true; } };
+  canvas.onpointermove = e => {
+    const p=relPos(e);
+    if(down && Math.hypot(p.x-down.x,p.y-down.y)>0.01) moved=true;
+    // cursore in diretta (utile sui PC Windows host; i tablet Android ignorano 'move')
+    const now=Date.now(); if(now-lastMove>40){ lastMove=now; sendCtl({t:'move',x:p.x,y:p.y}); }
+  };
   canvas.onpointerup   = e => { if(!down) return; const p=relPos(e), dt=Date.now()-downT;
     if(moved) sendCtl({t:'swipe',x1:down.x,y1:down.y,x2:p.x,y2:p.y,ms:Math.min(dt,800)});
     else if(dt>500) sendCtl({t:'longpress',x:p.x,y:p.y});
     else sendCtl({t:'tap',x:p.x,y:p.y}); down=null; };
   canvas.oncontextmenu = e => { e.preventDefault(); const p=relPos(e); sendCtl({t:'longpress',x:p.x,y:p.y}); };
+  // rotellina (PC host): scroll; sui tablet 'wheel' viene ignorato
+  canvas.onwheel = e => { e.preventDefault(); sendCtl({t:'wheel', d: e.deltaY>0 ? -120 : 120}); };
 }
 document.querySelectorAll('#sideCtl button[data-k]').forEach(b => b.onclick = () => sendCtl({t:b.dataset.k}));
 // ===== Tastiera (⌨): tastiera fisica del PC + tastiera virtuale, scrivono sul campo a fuoco del tablet =====
