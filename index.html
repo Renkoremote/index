@@ -115,7 +115,7 @@
       </div>
       <div class="fp-col">
         <div class="fp-bar">
-          <span class="fp-title">📱 Tablet</span>
+          <span class="fp-title" id="devTitle">📱 Dispositivo</span>
           <button class="ghost" id="devUp" title="Su">⬆</button>
         </div>
         <div class="fp-path" id="devPath">/</div>
@@ -289,8 +289,10 @@ $('#hudToggle').onclick = () => { if($('#session').classList.contains('hud-hidde
 
 function startSession(d){
   current = d;
+  if(typeof resetFiles==='function') resetFiles();   // azzera il file manager del dispositivo precedente
   // PC Windows? (abilita le modalità puntatore Tocco/Trackpad e il doppio clic)
   isPc = (d.backend==='windows') || /windows|pc /i.test((d.model||'')+' '+(d.manufacturer||''));
+  { const dt=document.getElementById('devTitle'); if(dt) dt.textContent = isPc ? '🖥️ PC' : '📱 Tablet'; }
   { const bp=document.getElementById('btnPtr'); if(bp) bp.style.display = isPc ? '' : 'none'; }
   $('#home').classList.add('hidden'); $('#session').classList.remove('hidden');
   $('#session').classList.add('immersive'); showHud();
@@ -636,9 +638,15 @@ const b64ToBytes = b => { const s=atob(b), u=new Uint8Array(s.length); for(let i
 const bytesToB64 = u => { let s=''; const CH=0x8000; for(let i=0;i<u.length;i+=CH) s+=String.fromCharCode.apply(null,u.subarray(i,i+CH)); return btoa(s); };
 function fpStatus(s){ $('#fpStatus').textContent=s; }
 
+function resetFiles(){
+  devPath=''; devUp=null; dl=null;
+  const dp=document.getElementById('devPath'); if(dp) dp.textContent='';
+  const dl2=document.getElementById('devList'); if(dl2) dl2.innerHTML='';
+  const fp=document.getElementById('filePanel'); if(fp) fp.classList.add('hidden');
+}
 $('#btnFiles').onclick = () => {
   const p=$('#filePanel'); p.classList.toggle('hidden');
-  if(!p.classList.contains('hidden')){ sendCtl({t:'f.ls',path:devPath}); fpStatus('caricamento…'); }
+  if(!p.classList.contains('hidden')){ devPath=''; devUp=null; sendCtl({t:'f.ls',path:''}); fpStatus('caricamento…'); }
 };
 $('#fpClose').onclick = () => $('#filePanel').classList.add('hidden');
 function closeFiles(){ $('#filePanel').classList.add('hidden'); }
