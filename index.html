@@ -79,6 +79,7 @@
       <button data-k="home" title="Home">⬤</button>
       <button data-k="recents" title="Recenti">▣</button>
       <button id="btnKbd" title="Mostra/nascondi tastiera">⌨</button>
+      <button id="btnPtr" title="Modalità puntatore (Tocco / Trackpad)">👆</button>
     </div>
   </div>
   <button id="hudToggle" title="Mostra/nascondi comandi">⌄</button>
@@ -288,6 +289,9 @@ $('#hudToggle').onclick = () => { if($('#session').classList.contains('hud-hidde
 
 function startSession(d){
   current = d;
+  // PC Windows? (abilita le modalità puntatore Tocco/Trackpad e il doppio clic)
+  isPc = (d.backend==='windows') || /windows|pc /i.test((d.model||'')+' '+(d.manufacturer||''));
+  { const bp=document.getElementById('btnPtr'); if(bp) bp.style.display = isPc ? '' : 'none'; }
   $('#home').classList.add('hidden'); $('#session').classList.remove('hidden');
   $('#session').classList.add('immersive'); showHud();
   $('#sName').textContent = d.name || d.device_id;
@@ -433,23 +437,79 @@ function onVideo(buf){
 // ---- controllo ----
 function sendCtl(o){ if(ws&&ws.readyState===1) ws.send(JSON.stringify(o)); }
 function relPos(ev){ const r=canvas.getBoundingClientRect(); return {x:(ev.clientX-r.left)/r.width, y:(ev.clientY-r.top)/r.height}; }
-let down=null, downT=0, moved=false, lastMove=0;
+// modalita' puntatore: 'touch' (diretto) o 'trackpad' (relativo). Utile sui PC Windows.
+let ptrMode = (function(){ try{ return localStorage.getItem('renkoPtrMode')||'touch'; }catch(_){ return 'touch'; } })();
+const TRACKPAD_SENS = 1.9;
+let isPc=false, gd=null, lpTimer=null, singleTimer=null, lastTap=0, lastTX=0, lastTY=0;
+function clearLp(){ if(lpTimer){ clearTimeout(lpTimer); lpTimer=null; } }
+function setPtrMode(m){
+  ptrMode = m;
+  try{ localStorage.setItem('renkoPtrMode', m); }catch(_){}
+  const btn=document.getElementById('btnPtr'); if(btn) btn.textContent = (m==='trackpad'?'🖱️':'👆');
+  if(btn) btn.title = (m==='trackpad'?'Modalità Trackpad (tocca per passare a Tocco)':'Modalità Tocco (tocca per passare a Trackpad)');
+}
 function bindCanvas(){
-  canvas.onpointerdown = e => { down=relPos(e); downT=Date.now(); moved=false; try{canvas.setPointerCapture(e.pointerId);}catch(_){} };
-  canvas.onpointermove = e => {
+  canvas.onpointerdown = e => {
+    try{canvas.setPointerCapture(e.pointerId);}catch(_){}
     const p=relPos(e);
-    if(down && Math.hypot(p.x-down.x,p.y-down.y)>0.01) moved=true;
-    // cursore in diretta (utile sui PC Windows host; i tablet Android ignorano 'move')
-    const now=Date.now(); if(now-lastMove>40){ lastMove=now; sendCtl({t:'move',x:p.x,y:p.y}); }
+    gd={x:p.x,y:p.y, sx:e.clientX,sy:e.clientY, lx:e.clientX,ly:e.clientY, t:Date.now(), moved:false, lp:false};
+    if(isPc){
+      clearLp();
+      lpTimer=setTimeout(()=>{ if(!gd)return; gd.lp=true;
+        if(ptrMode==='trackpad') sendCtl({t:'rclick'});        // tasto destro sulla posizione attuale
+        else sendCtl({t:'longpress',x:gd.x,y:gd.y});           // tasto destro / proprietà
+      }, 500);
+    }
   };
-  canvas.onpointerup   = e => { if(!down) return; const p=relPos(e), dt=Date.now()-downT;
-    if(moved) sendCtl({t:'swipe',x1:down.x,y1:down.y,x2:p.x,y2:p.y,ms:Math.min(dt,800)});
-    else if(dt>500) sendCtl({t:'longpress',x:p.x,y:p.y});
-    else sendCtl({t:'tap',x:p.x,y:p.y}); down=null; };
-  canvas.oncontextmenu = e => { e.preventDefault(); const p=relPos(e); sendCtl({t:'longpress',x:p.x,y:p.y}); };
-  // rotellina (PC host): scroll; sui tablet 'wheel' viene ignorato
+  canvas.onpointermove = e => {
+    if(!gd) return;
+    const p=relPos(e);
+    const ddx=e.clientX-gd.lx, ddy=e.clientY-gd.ly; gd.lx=e.clientX; gd.ly=e.clientY;
+    if(!gd.moved){
+      if(Math.hypot(e.clientX-gd.sx,e.clientY-gd.sy)>8 || Math.hypot(p.x-gd.x,p.y-gd.y)>0.01){ gd.moved=true; if(isPc) clearLp(); }
+    }
+    if(isPc && gd.moved && ptrMode==='trackpad'){
+      const dx=Math.round(ddx*TRACKPAD_SENS), dy=Math.round(ddy*TRACKPAD_SENS);
+      if(dx||dy) sendCtl({t:'rmove',dx:dx,dy:dy});
+    }
+  };
+  canvas.onpointerup = e => {
+    if(!gd) return; const g=gd; gd=null;
+    const p=relPos(e);
+    if(!isPc){
+      // tablet Android: comportamento classico immediato
+      const dt=Date.now()-g.t;
+      if(g.moved) sendCtl({t:'swipe',x1:g.x,y1:g.y,x2:p.x,y2:p.y,ms:Math.min(dt,800)});
+      else if(dt>500) sendCtl({t:'longpress',x:p.x,y:p.y});
+      else sendCtl({t:'tap',x:p.x,y:p.y});
+      return;
+    }
+    clearLp();
+    if(g.lp) return;                                           // long-press già inviato
+    if(g.moved){
+      if(ptrMode==='touch') sendCtl({t:'swipe',x1:g.x,y1:g.y,x2:p.x,y2:p.y,ms:Math.min(Date.now()-g.t,800)}); // trascina
+      return;                                                  // in trackpad il cursore è già stato mosso
+    }
+    // tap: distingue singolo da doppio (ritardo breve)
+    const now=Date.now(), near=Math.hypot(p.x-lastTX,p.y-lastTY)<0.05;
+    if(now-lastTap<300 && near){
+      if(singleTimer){ clearTimeout(singleTimer); singleTimer=null; }
+      lastTap=0;
+      if(ptrMode==='trackpad') sendCtl({t:'dclick'});          // doppio clic sulla posizione
+      else sendCtl({t:'dclick',x:p.x,y:p.y});                 // doppio clic = apri
+    } else {
+      lastTap=now; lastTX=p.x; lastTY=p.y;
+      const m=ptrMode, px=p.x, py=p.y;
+      singleTimer=setTimeout(()=>{ singleTimer=null;
+        if(m==='trackpad') sendCtl({t:'click'});               // clic sulla posizione attuale
+        else sendCtl({t:'tap',x:px,y:py});                    // clic = seleziona
+      }, 260);
+    }
+  };
+  canvas.oncontextmenu = e => { e.preventDefault(); };
   canvas.onwheel = e => { e.preventDefault(); sendCtl({t:'wheel', d: e.deltaY>0 ? -120 : 120}); };
 }
+setPtrMode(ptrMode);
 document.querySelectorAll('#sideCtl button[data-k]').forEach(b => b.onclick = () => sendCtl({t:b.dataset.k}));
 // ===== Tastiera (⌨): tastiera fisica del PC + tastiera virtuale, scrivono sul campo a fuoco del tablet =====
 const textBar = $('#textBar'), txtIn = $('#txtIn');
@@ -516,6 +576,7 @@ function vkPress(k){
 }
 buildKbd();
 
+$('#btnPtr').onclick = () => setPtrMode(ptrMode==='trackpad' ? 'touch' : 'trackpad');
 $('#btnKbd').onclick = toggleKbd;
 $('#txtSend').onclick = () => sendCtl({t:'text', s: txtIn.value});
 $('#txtEnter').onclick = () => sendCtl({t:'enter'});
