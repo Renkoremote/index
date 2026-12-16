@@ -449,7 +449,7 @@ function relPos(ev){ const r=canvas.getBoundingClientRect(); return {x:(ev.clien
 // modalita' puntatore: 'touch' (diretto) o 'trackpad' (relativo). Utile sui PC Windows.
 let ptrMode = (function(){ try{ return localStorage.getItem('renkoPtrMode')||'touch'; }catch(_){ return 'touch'; } })();
 const TRACKPAD_SENS = 1.9;
-let isPc=false, gd=null, lpTimer=null, singleTimer=null, lastTap=0, lastTX=0, lastTY=0;
+let isPc=false, gd=null, lpTimer=null, singleTimer=null, lastTap=0, lastTX=0, lastTY=0, lastMove=0;
 function clearLp(){ if(lpTimer){ clearTimeout(lpTimer); lpTimer=null; } }
 function setPtrMode(m){
   ptrMode = m;
@@ -471,8 +471,10 @@ function bindCanvas(){
     }
   };
   canvas.onpointermove = e => {
-    if(!gd) return;
     const p=relPos(e);
+    // PC: il cursore segue il mouse "al volo" (anche senza premere), come AnyDesk — in modalità Tocco
+    if(isPc && ptrMode!=='trackpad'){ const now=Date.now(); if(now-lastMove>35){ lastMove=now; sendCtl({t:'move',x:p.x,y:p.y}); } }
+    if(!gd) return;
     const ddx=e.clientX-gd.lx, ddy=e.clientY-gd.ly; gd.lx=e.clientX; gd.ly=e.clientY;
     if(!gd.moved){
       if(Math.hypot(e.clientX-gd.sx,e.clientY-gd.sy)>8 || Math.hypot(p.x-gd.x,p.y-gd.y)>0.01){ gd.moved=true; if(isPc) clearLp(); }
@@ -499,23 +501,12 @@ function bindCanvas(){
       if(ptrMode==='touch') sendCtl({t:'swipe',x1:g.x,y1:g.y,x2:p.x,y2:p.y,ms:Math.min(Date.now()-g.t,800)}); // trascina
       return;                                                  // in trackpad il cursore è già stato mosso
     }
-    // tap: distingue singolo da doppio (ritardo breve)
-    const now=Date.now(), near=Math.hypot(p.x-lastTX,p.y-lastTY)<0.05;
-    if(now-lastTap<300 && near){
-      if(singleTimer){ clearTimeout(singleTimer); singleTimer=null; }
-      lastTap=0;
-      if(ptrMode==='trackpad') sendCtl({t:'dclick'});          // doppio clic sulla posizione
-      else sendCtl({t:'dclick',x:p.x,y:p.y});                 // doppio clic = apri
-    } else {
-      lastTap=now; lastTX=p.x; lastTY=p.y;
-      const m=ptrMode, px=p.x, py=p.y;
-      singleTimer=setTimeout(()=>{ singleTimer=null;
-        if(m==='trackpad') sendCtl({t:'click'});               // clic sulla posizione attuale
-        else sendCtl({t:'tap',x:px,y:py});                    // clic = seleziona
-      }, 260);
-    }
+    // clic immediato: il doppio clic lo gestisce Windows (due clic ravvicinati).
+    // In Tocco il cursore è già sul punto (move), quindi basta cliccare sulla posizione attuale.
+    if(ptrMode==='trackpad') sendCtl({t:'click'});
+    else sendCtl({t:'tap',x:p.x,y:p.y});
   };
-  canvas.oncontextmenu = e => { e.preventDefault(); };
+  canvas.oncontextmenu = e => { e.preventDefault(); if(isPc){ const p=relPos(e); sendCtl({t:'longpress',x:p.x,y:p.y}); } }; // tasto destro
   canvas.onwheel = e => { e.preventDefault(); sendCtl({t:'wheel', d: e.deltaY>0 ? -120 : 120}); };
 }
 setPtrMode(ptrMode);
