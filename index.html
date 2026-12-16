@@ -444,7 +444,21 @@ function onVideo(buf){
 }
 
 // ---- controllo ----
-function sendCtl(o){ if(ws&&ws.readyState===1) ws.send(JSON.stringify(o)); }
+// Diagnostica: apri il viewer con #debug in fondo all'URL per vedere un riquadro di stato.
+let _dbgN=0,_dbgLast='',_dbgEl=null;
+const _dbgOn = (location.hash.indexOf('debug')>=0);
+function _dbg(){
+  if(!_dbgOn) return;
+  if(!_dbgEl){ _dbgEl=document.createElement('div'); _dbgEl.style.cssText='position:fixed;left:4px;bottom:4px;z-index:99999;background:rgba(0,0,0,.82);color:#2ee66a;font:11px/1.35 monospace;padding:6px 8px;border-radius:6px;max-width:92vw;white-space:pre-wrap'; document.body.appendChild(_dbgEl); }
+  _dbgEl.textContent = 'ws:'+(ws?ws.readyState:'-')+'  isPc:'+isPc+'  mode:'+ptrMode+'  inviati:'+_dbgN+'\nultimo: '+_dbgLast;
+}
+window.addEventListener('error', e => { _dbgLast='ERRORE JS: '+e.message; _dbg(); try{ setStatus('JS: '+e.message); }catch(_){} });
+window.addEventListener('unhandledrejection', e => { _dbgLast='PROMISE: '+(e.reason&&e.reason.message||e.reason); _dbg(); });
+function sendCtl(o){
+  _dbgN++; _dbgLast=JSON.stringify(o);
+  if(ws&&ws.readyState===1){ ws.send(JSON.stringify(o)); } else { _dbgLast='[NO WS] '+_dbgLast; }
+  _dbg();
+}
 function relPos(ev){ const r=canvas.getBoundingClientRect(); return {x:(ev.clientX-r.left)/r.width, y:(ev.clientY-r.top)/r.height}; }
 // modalita' puntatore: 'touch' (diretto) o 'trackpad' (relativo). Utile sui PC Windows.
 let ptrMode = (function(){ try{ return localStorage.getItem('renkoPtrMode')||'touch'; }catch(_){ return 'touch'; } })();
