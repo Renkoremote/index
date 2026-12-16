@@ -475,14 +475,16 @@ function bindCanvas(){
   canvas.onpointerdown = e => {
     try{canvas.setPointerCapture(e.pointerId);}catch(_){}
     const p=relPos(e);
-    gd={x:p.x,y:p.y, sx:e.clientX,sy:e.clientY, lx:e.clientX,ly:e.clientY, t:Date.now(), moved:false, lp:false};
-    if(isPc){
-      clearLp();
-      lpTimer=setTimeout(()=>{ if(!gd)return; gd.lp=true;
+    gd={x:p.x,y:p.y, sx:e.clientX,sy:e.clientY, lx:e.clientX,ly:e.clientY, t:Date.now(), moved:false, lp:false, held:false};
+    clearLp();
+    lpTimer=setTimeout(()=>{ if(!gd)return;
+      if(isPc){ gd.lp=true;
         if(ptrMode==='trackpad') sendCtl({t:'rclick'});        // tasto destro sulla posizione attuale
         else sendCtl({t:'longpress',x:gd.x,y:gd.y});           // tasto destro / proprietà
-      }, 500);
-    }
+      } else {
+        gd.held=true; try{ if(navigator.vibrate) navigator.vibrate(30); }catch(_){}  // "presa" per trascinare un'icona
+      }
+    }, 450);
   };
   canvas.onpointermove = e => {
     const p=relPos(e);
@@ -491,7 +493,11 @@ function bindCanvas(){
     if(!gd) return;
     const ddx=e.clientX-gd.lx, ddy=e.clientY-gd.ly; gd.lx=e.clientX; gd.ly=e.clientY;
     if(!gd.moved){
-      if(Math.hypot(e.clientX-gd.sx,e.clientY-gd.sy)>8 || Math.hypot(p.x-gd.x,p.y-gd.y)>0.01){ gd.moved=true; if(isPc) clearLp(); }
+      if(Math.hypot(e.clientX-gd.sx,e.clientY-gd.sy)>8 || Math.hypot(p.x-gd.x,p.y-gd.y)>0.01){
+        gd.moved=true;
+        if(isPc) clearLp();
+        else if(!gd.held) clearLp();   // movimento prima della "presa" = scorrimento, non trascinamento
+      }
     }
     if(isPc && gd.moved && ptrMode==='trackpad'){
       const dx=Math.round(ddx*TRACKPAD_SENS), dy=Math.round(ddy*TRACKPAD_SENS);
@@ -502,11 +508,18 @@ function bindCanvas(){
     if(!gd) return; const g=gd; gd=null;
     const p=relPos(e);
     if(!isPc){
-      // tablet Android: comportamento classico immediato
+      // tablet Android
+      clearLp();
       const dt=Date.now()-g.t;
-      if(g.moved) sendCtl({t:'swipe',x1:g.x,y1:g.y,x2:p.x,y2:p.y,ms:Math.min(dt,800)});
-      else if(dt>500) sendCtl({t:'longpress',x:p.x,y:p.y});
-      else sendCtl({t:'tap',x:p.x,y:p.y});
+      if(g.held){
+        // dopo la "presa": se trascini sposti l'icona, se rilasci fermo è pressione lunga
+        if(g.moved) sendCtl({t:'draghold',x1:g.x,y1:g.y,x2:p.x,y2:p.y,hold:500,move:Math.min(Math.max(dt,300),1800)});
+        else sendCtl({t:'longpress',x:p.x,y:p.y});
+      } else if(g.moved){
+        sendCtl({t:'swipe',x1:g.x,y1:g.y,x2:p.x,y2:p.y,ms:Math.min(dt,800)});   // scorrimento
+      } else {
+        sendCtl({t:'tap',x:p.x,y:p.y});
+      }
       return;
     }
     clearLp();
