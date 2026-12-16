@@ -298,7 +298,7 @@ function startSession(d){
   current = d;
   if(typeof resetFiles==='function') resetFiles();   // azzera il file manager del dispositivo precedente
   // PC Windows? (abilita le modalità puntatore Tocco/Trackpad e il doppio clic)
-  isPc = (d.backend==='windows') || /windows|pc /i.test((d.model||'')+' '+(d.manufacturer||''));
+  isPc = (d.backend==='windows') || /^win-/i.test(d.device_id||'') || /windows|pc /i.test((d.model||'')+' '+(d.manufacturer||''));
   { const dt=document.getElementById('devTitle'); if(dt) dt.textContent = isPc ? '🖥️ PC' : '📱 Tablet'; }
   { const bp=document.getElementById('btnPtr'); if(bp) bp.style.display = isPc ? '' : 'none'; }
   $('#home').classList.add('hidden'); $('#session').classList.remove('hidden');
