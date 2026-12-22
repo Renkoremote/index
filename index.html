@@ -703,6 +703,7 @@ function onFileMsg(o){
     case 'f.chunk': if(dl){ const b=b64ToBytes(o.d); dl.parts.push(b); dl.got+=b.length; fpStatus('scarico '+dl.name+' '+human(dl.got)+'/'+human(dl.size)); } break;
     case 'f.get_end': if(dl){ deliverDownload(dl.name, dl.parts); dl=null; } break;
     case 'f.put_ok': fpStatus('✓ caricato sul dispositivo'); sendCtl({t:'f.ls',path:devPath}); break;
+    case 'install_res': fpStatus((o.ok?'✓ ':'⚠ ')+(o.msg||'')); break;
   }
 }
 // ---- sequenziamento copia cartelle (una op per volta) ----
@@ -727,12 +728,16 @@ function renderDev(entries){
   for(const e of sortEntries(devEntries)){
     const full = devPath.replace(/\/$/,'')+'/'+e.n; const dt=fdate(e.m);
     if(e.d) html += `<div class="frow" data-dir="${esc(full)}"><span class="ic">📁</span><span class="nm">${esc(e.n)}</span><span class="dt">${dt}</span><button class="act" data-getdir="${esc(full)}" data-nm="${esc(e.n)}">← PC</button></div>`;
-    else html += `<div class="frow"><span class="ic">📄</span><span class="nm">${esc(e.n)}</span><span class="dt">${dt}</span><span class="sz">${human(e.s)}</span><button class="act" data-get="${esc(full)}" data-nm="${esc(e.n)}">← PC</button></div>`;
+    else { const apk = /\.apk$/i.test(e.n);
+      html += `<div class="frow"><span class="ic">📄</span><span class="nm">${esc(e.n)}</span><span class="dt">${dt}</span><span class="sz">${human(e.s)}</span>`+
+              (apk?`<button class="act" data-install="${esc(full)}" data-nm="${esc(e.n)}">⬇ Installa</button>`:``)+
+              `<button class="act" data-get="${esc(full)}" data-nm="${esc(e.n)}">← PC</button></div>`; }
   }
   const list=$('#devList'); list.innerHTML = html || '<div class="empty">Cartella vuota</div>';
   list.querySelectorAll('.frow[data-dir]').forEach(r => r.onclick = (ev) => { if(ev.target.closest('.act')) return; sendCtl({t:'f.ls',path:r.dataset.dir}); });
   list.querySelectorAll('.act[data-get]').forEach(b => b.onclick = (ev) => { ev.stopPropagation(); dl=null; dlName=b.dataset.nm; sendCtl({t:'f.get',path:b.dataset.get}); });
   list.querySelectorAll('.act[data-getdir]').forEach(b => b.onclick = (ev) => { ev.stopPropagation(); pullDirUI(b.dataset.getdir, b.dataset.nm); });
+  list.querySelectorAll('.act[data-install]').forEach(b => b.onclick = (ev) => { ev.stopPropagation(); if(confirm('Installare "'+b.dataset.nm+'" sul dispositivo?\n(silenziosa se la cassa è root o device owner)')){ fpStatus('installo '+b.dataset.nm+'…'); sendCtl({t:'install', path:b.dataset.install}); } });
 }
 // Copia ricorsiva CARTELLA dal dispositivo → PC
 async function pullDirUI(fullPath, name){
