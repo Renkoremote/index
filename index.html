@@ -232,6 +232,7 @@ function renderDevices(){
         <div class="dev-main"><div class="nm">${esc(d.name||d.device_id)}</div>
           <div class="meta">${on?'online':'offline'} · ${esc(d.device_id)}</div></div>
         <div class="dev-actions">
+          <button class="iconbtn ren" title="Rinomina">✏️</button>
           <button class="iconbtn gr" title="Gruppo">📁</button>
           <button class="iconbtn del" title="Elimina">🗑</button>
         </div></div>`;
@@ -241,6 +242,7 @@ function renderDevices(){
   $('#devlist').querySelectorAll('.dev').forEach(el => {
     const id = el.dataset.id; const d = allDevices.find(x=>x.device_id===id);
     el.querySelector('.dev-main').onclick = () => startSession(d);
+    el.querySelector('.ren').onclick = e => { e.stopPropagation(); openRename(d); };
     el.querySelector('.gr').onclick  = e => { e.stopPropagation(); openGroup(d); };
     el.querySelector('.del').onclick = e => { e.stopPropagation(); openDelete(d); };
   });
@@ -256,6 +258,15 @@ function openModal(title, bodyHtml, onOk){
   $('#mCancel').onclick = () => $('#modal').classList.add('hidden');
 }
 const closeModal = () => $('#modal').classList.add('hidden');
+function openRename(d){
+  openModal('Rinomina dispositivo',
+    `<label>Nome del client</label>
+     <input id="mName" value="${esc(d.name||'')}" placeholder="${esc(d.device_id)}" autofocus>
+     <p class="muted">Cambia solo l'etichetta mostrata qui; il dispositivo resta lo stesso.</p>`,
+    async () => { const n=($('#mName').value||'').trim();
+      await sb.from('devices').update({ name: n||null }).eq('device_id', d.device_id); closeModal(); loadDevices(); });
+  setTimeout(()=>{ const i=$('#mName'); if(i){ i.focus(); i.select(); } }, 50);
+}
 function openGroup(d){
   const groups = [...new Set(allDevices.map(x=>x.group_name).filter(Boolean))];
   openModal('Gruppo di ' + (d.name||d.device_id),
