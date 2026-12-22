@@ -192,7 +192,7 @@ function showList(){
   clearInterval(listTimer);
   listTimer = setInterval(() => {
     if(!current && !$('#listCard').classList.contains('hidden')) loadDevices();
-  }, 12000);
+  }, 30000);
 }
 
 $('#btnLogin').onclick = async () => {
@@ -209,7 +209,7 @@ $('#btnLogin').onclick = async () => {
 $('#btnLogout').onclick = async () => { try{ await sb.auth.signOut(); }catch(e){} showLogin(); };
 
 // ---------- lista dispositivi ----------
-function isOnline(d){ return d.last_seen && (Date.now() - new Date(d.last_seen).getTime() < 120000); }
+function isOnline(d){ return d.last_seen && (Date.now() - new Date(d.last_seen).getTime() < 180000); }
 let allDevices = [];
 async function loadDevices(){
   const { data, error } = await sb.from('devices').select('*').order('name');
@@ -492,12 +492,13 @@ function bindCanvas(){
     if(isPc && ptrMode!=='trackpad'){ const now=Date.now(); if(now-lastMove>35){ lastMove=now; sendCtl({t:'move',x:p.x,y:p.y}); } }
     if(!gd) return;
     const ddx=e.clientX-gd.lx, ddy=e.clientY-gd.ly; gd.lx=e.clientX; gd.ly=e.clientY;
-    if(!gd.moved){
-      if(Math.hypot(e.clientX-gd.sx,e.clientY-gd.sy)>8 || Math.hypot(p.x-gd.x,p.y-gd.y)>0.01){
-        gd.moved=true;
-        if(isPc) clearLp();
-        else if(!gd.held) clearLp();   // movimento prima della "presa" = scorrimento, non trascinamento
-      }
+    const farC=Math.hypot(e.clientX-gd.sx,e.clientY-gd.sy);
+    if(!gd.moved && (farC>8 || Math.hypot(p.x-gd.x,p.y-gd.y)>0.01)) gd.moved=true;
+    if(isPc){
+      if(gd.moved) clearLp();
+    } else {
+      // tablet: solo uno spostamento NETTO prima della presa annulla il trascinamento (scorrimento)
+      if(!gd.held && farC>24) clearLp();
     }
     if(isPc && gd.moved && ptrMode==='trackpad'){
       const dx=Math.round(ddx*TRACKPAD_SENS), dy=Math.round(ddy*TRACKPAD_SENS);
@@ -513,7 +514,7 @@ function bindCanvas(){
       const dt=Date.now()-g.t;
       if(g.held){
         // dopo la "presa": se trascini sposti l'icona, se rilasci fermo è pressione lunga
-        if(g.moved) sendCtl({t:'draghold',x1:g.x,y1:g.y,x2:p.x,y2:p.y,hold:500,move:Math.min(Math.max(dt,300),1800)});
+        if(g.moved) sendCtl({t:'draghold',x1:g.x,y1:g.y,x2:p.x,y2:p.y,hold:800,move:700});
         else sendCtl({t:'longpress',x:p.x,y:p.y});
       } else if(g.moved){
         sendCtl({t:'swipe',x1:g.x,y1:g.y,x2:p.x,y2:p.y,ms:Math.min(dt,800)});   // scorrimento
@@ -682,6 +683,19 @@ function closeFiles(){ $('#filePanel').classList.add('hidden'); }
 let devPath='', devUp=null, dl=null;   // dl = download in corso
 $('#devUp').onclick = () => { if(devUp!=null) sendCtl({t:'f.ls',path:devUp}); };
 function onFileMsg(o){
+  // Durante una copia di CARTELLA (xferBusy) le risposte NON toccano la UI:
+  // risolvono la promise in corso (trasferimento sequenziale, una op per volta).
+  if(xferBusy){
+    switch(o.t){
+      case 'f.ls_res': _resolve({entries:o.entries||[], path:o.path}); break;
+      case 'f.get_begin': _xdl={ name:o.name, size:o.size, parts:[], got:0 }; break;
+      case 'f.chunk': if(_xdl){ const b=b64ToBytes(o.d); _xdl.parts.push(b); _xdl.got+=b.length; } break;
+      case 'f.get_end': _resolve(_xdl); break;
+      case 'f.put_ok': _resolve(true); break;
+      case 'f.err': _reject(o.msg||'errore'); break;
+    }
+    return;
+  }
   switch(o.t){
     case 'f.ls_res': devPath=o.path; devUp=o.up; $('#devPath').textContent=o.path; renderDev(o.entries||[]); fpStatus(''); break;
     case 'f.err': fpStatus('⚠ '+o.msg); break;
@@ -691,6 +705,11 @@ function onFileMsg(o){
     case 'f.put_ok': fpStatus('✓ caricato sul dispositivo'); sendCtl({t:'f.ls',path:devPath}); break;
   }
 }
+// ---- sequenziamento copia cartelle (una op per volta) ----
+let xferBusy=false, _xdl=null, _pending=null;
+function expect(timeoutMs){ return new Promise((resolve,reject)=>{ _pending={resolve,reject}; if(timeoutMs){ setTimeout(()=>{ if(_pending){ const p=_pending; _pending=null; p.reject(new Error('timeout')); } }, timeoutMs); } }); }
+function _resolve(v){ if(_pending){ const p=_pending; _pending=null; p.resolve(v); } }
+function _reject(m){ if(_pending){ const p=_pending; _pending=null; p.reject(new Error(m)); } }
 let fileSort = (function(){ try{ return localStorage.getItem('rr_fsort')||'name'; }catch(_){ return 'name'; } })();
 function fdate(ms){ if(!ms) return ''; const d=new Date(ms); const p=n=>('0'+n).slice(-2); return p(d.getDate())+'/'+p(d.getMonth()+1)+'/'+String(d.getFullYear()).slice(-2)+' '+p(d.getHours())+':'+p(d.getMinutes()); }
 function sortEntries(arr){
@@ -707,12 +726,43 @@ function renderDev(entries){
   let html='';
   for(const e of sortEntries(devEntries)){
     const full = devPath.replace(/\/$/,'')+'/'+e.n; const dt=fdate(e.m);
-    if(e.d) html += `<div class="frow" data-dir="${esc(full)}"><span class="ic">📁</span><span class="nm">${esc(e.n)}</span><span class="dt">${dt}</span></div>`;
+    if(e.d) html += `<div class="frow" data-dir="${esc(full)}"><span class="ic">📁</span><span class="nm">${esc(e.n)}</span><span class="dt">${dt}</span><button class="act" data-getdir="${esc(full)}" data-nm="${esc(e.n)}">← PC</button></div>`;
     else html += `<div class="frow"><span class="ic">📄</span><span class="nm">${esc(e.n)}</span><span class="dt">${dt}</span><span class="sz">${human(e.s)}</span><button class="act" data-get="${esc(full)}" data-nm="${esc(e.n)}">← PC</button></div>`;
   }
   const list=$('#devList'); list.innerHTML = html || '<div class="empty">Cartella vuota</div>';
-  list.querySelectorAll('.frow[data-dir]').forEach(r => r.onclick = () => sendCtl({t:'f.ls',path:r.dataset.dir}));
-  list.querySelectorAll('.act[data-get]').forEach(b => b.onclick = () => { dl=null; dlName=b.dataset.nm; sendCtl({t:'f.get',path:b.dataset.get}); });
+  list.querySelectorAll('.frow[data-dir]').forEach(r => r.onclick = (ev) => { if(ev.target.closest('.act')) return; sendCtl({t:'f.ls',path:r.dataset.dir}); });
+  list.querySelectorAll('.act[data-get]').forEach(b => b.onclick = (ev) => { ev.stopPropagation(); dl=null; dlName=b.dataset.nm; sendCtl({t:'f.get',path:b.dataset.get}); });
+  list.querySelectorAll('.act[data-getdir]').forEach(b => b.onclick = (ev) => { ev.stopPropagation(); pullDirUI(b.dataset.getdir, b.dataset.nm); });
+}
+// Copia ricorsiva CARTELLA dal dispositivo → PC
+async function pullDirUI(fullPath, name){
+  if(xferBusy){ fpStatus('attendi: trasferimento in corso…'); return; }
+  if(!pcDir){ fpStatus('apri prima una cartella sul PC (tasto "Apri cartella…")'); return; }
+  xferBusy=true;
+  try{
+    const dest = await pcDir.getDirectoryHandle(name,{create:true});
+    const n = await walkPull(fullPath, dest, name);
+    fpStatus('✓ cartella "'+name+'" copiata sul PC ('+n+' file)'); renderPc();
+  }catch(e){ fpStatus('errore copia cartella: '+((e&&e.message)||e)); }
+  finally{ xferBusy=false; sendCtl({t:'f.ls',path:devPath}); }
+}
+async function walkPull(path, destHandle, label){
+  let count=0;
+  sendCtl({t:'f.ls',path:path});
+  const res = await expect(30000);
+  for(const e of sortEntries(res.entries||[])){
+    const full = path.replace(/\/$/,'')+'/'+e.n;
+    if(e.d){ const child = await destHandle.getDirectoryHandle(e.n,{create:true}); count += await walkPull(full, child, label); }
+    else{
+      fpStatus('copia "'+label+'" ← '+e.n+'…');
+      _xdl=null; sendCtl({t:'f.get',path:full});
+      const got = await expect(600000);
+      const fh = await destHandle.getFileHandle(e.n,{create:true});
+      const w = await fh.createWritable(); await w.write(new Blob(got?got.parts:[])); await w.close();
+      count++;
+    }
+  }
+  return count;
 }
 $('#fpSort').value = fileSort;
 $('#fpSort').onchange = () => { fileSort=$('#fpSort').value; try{localStorage.setItem('rr_fsort',fileSort);}catch(_){}; renderDev(); renderPc(); };
@@ -759,12 +809,46 @@ async function renderPc(){
   let html='';
   for(const e of sortEntries(items)){
     const dt=fdate(e.m);
-    if(e.d) html += `<div class="frow" data-pcdir="${esc(e.n)}"><span class="ic">📁</span><span class="nm">${esc(e.n)}</span><span class="dt">${dt}</span></div>`;
+    if(e.d) html += `<div class="frow" data-pcdir="${esc(e.n)}"><span class="ic">📁</span><span class="nm">${esc(e.n)}</span><span class="dt">${dt}</span><button class="act" data-pcputdir="${esc(e.n)}">→ Tablet</button></div>`;
     else html += `<div class="frow"><span class="ic">📄</span><span class="nm">${esc(e.n)}</span><span class="dt">${dt}</span><span class="sz">${human(e.s)}</span><button class="act" data-pcput="${esc(e.n)}">→ Tablet</button></div>`;
   }
   const list=$('#pcList'); list.innerHTML = html || '<div class="empty">Cartella vuota</div>';
-  list.querySelectorAll('.frow[data-pcdir]').forEach(r => r.onclick = async () => { pcStack.push(pcDir); pcDir = await pcDir.getDirectoryHandle(r.dataset.pcdir); renderPc(); });
-  list.querySelectorAll('.act[data-pcput]').forEach(b => b.onclick = () => pcToDev(b.dataset.pcput));
+  list.querySelectorAll('.frow[data-pcdir]').forEach(r => r.onclick = async (ev) => { if(ev.target.closest('.act')) return; pcStack.push(pcDir); pcDir = await pcDir.getDirectoryHandle(r.dataset.pcdir); renderPc(); });
+  list.querySelectorAll('.act[data-pcput]').forEach(b => b.onclick = (ev) => { ev.stopPropagation(); pcToDev(b.dataset.pcput); });
+  list.querySelectorAll('.act[data-pcputdir]').forEach(b => b.onclick = (ev) => { ev.stopPropagation(); pushDirUI(b.dataset.pcputdir); });
+}
+// Copia ricorsiva CARTELLA dal PC → dispositivo
+async function pushDirUI(name){
+  if(xferBusy){ fpStatus('attendi: trasferimento in corso…'); return; }
+  if(devPath==null){ fpStatus('apri prima una cartella sul dispositivo'); return; }
+  xferBusy=true;
+  try{
+    const dh = await pcDir.getDirectoryHandle(name);
+    const base = (devPath||'').replace(/\/$/,'')+'/'+name;
+    const n = await walkPush(dh, base, name);
+    fpStatus('✓ cartella "'+name+'" inviata al dispositivo ('+n+' file)');
+  }catch(e){ fpStatus('errore invio cartella: '+((e&&e.message)||e)); }
+  finally{ xferBusy=false; sendCtl({t:'f.ls',path:devPath}); }
+}
+async function walkPush(dirHandle, devDir, label){
+  let count=0; const subdirs=[];
+  for await (const [nm,h] of dirHandle.entries()){
+    if(h.kind==='directory'){ subdirs.push([nm,h]); continue; }
+    const file = await h.getFile();
+    fpStatus('invio "'+label+'" → '+nm+'…');
+    sendCtl({t:'f.put_begin', path:devDir, name:nm});
+    const buf=new Uint8Array(await file.arrayBuffer()); const CH=48*1024; const total=buf.length||1;
+    for(let i=0;i<buf.length;i+=CH){
+      sendCtl({t:'f.chunk', d:bytesToB64(buf.subarray(i,i+CH))});
+      const sent=Math.min(i+CH,total); fpStatus('invio "'+label+'" → '+nm+' '+Math.round(sent/total*100)+'%');
+      if(ws.bufferedAmount>4_000_000) await new Promise(r=>setTimeout(r,20));
+    }
+    sendCtl({t:'f.put_end'});
+    await expect(600000);
+    count++;
+  }
+  for(const [nm,h] of subdirs){ count += await walkPush(h, devDir+'/'+nm, label); }
+  return count;
 }
 async function pcToDev(name){
   if(!devPath){ fpStatus('apri prima una cartella sul dispositivo'); return; }
