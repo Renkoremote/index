@@ -644,6 +644,14 @@ document.addEventListener('keydown', e => {
   if(e.key==='Tab'||e.key==='Escape') return;
   if(e.key.length===1){ e.preventDefault(); kType(e.key); }  // carattere stampabile (già con maiuscole/simboli del PC)
 });
+// Incolla dal PC (Ctrl+V / Cmd+V) direttamente nel campo a fuoco del tablet, come AnyDesk.
+document.addEventListener('paste', e => {
+  if(!(ws && ws.readyState===1)) return;
+  const el=e.target, tag=(el&&el.tagName?el.tagName.toLowerCase():'');
+  if(tag==='input'||tag==='textarea'||(el&&el.isContentEditable)) return;  // nelle caselle del viewer: incolla normale
+  const txt=((e.clipboardData||window.clipboardData)||{}).getData ? (e.clipboardData||window.clipboardData).getData('text') : '';
+  if(txt){ e.preventDefault(); sendCtl({t:'ins', s:txt}); setStatus('incollato ('+txt.length+' caratteri)'); }
+});
 $('#vmode').onchange = sendVMode;
 function applyPixel(){ const u = $('#vmode').value==='ultra'; if(canvas) canvas.classList.toggle('pixel', u); try{ if(ctx) ctx.imageSmoothingEnabled = !u; }catch(_){}
 }
